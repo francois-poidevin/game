@@ -1,0 +1,677 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PONG — Multiplayer</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    body {
+      background: #000;
+      color: #fff;
+      font-family: 'Courier New', Courier, monospace;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      height: 100vh;
+      overflow: hidden;
+    }
+
+    #app {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      width: 100%;
+      height: 100%;
+    }
+
+    .screen {
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+      height: 100%;
+      gap: 20px;
+      padding: 24px;
+    }
+    .screen.active { display: flex; }
+
+    h1 {
+      font-size: clamp(2rem, 6vw, 4rem);
+      letter-spacing: 0.3em;
+      text-transform: uppercase;
+      text-shadow: 0 0 20px #fff;
+    }
+
+    .btn {
+      background: transparent;
+      border: 2px solid #fff;
+      color: #fff;
+      font-family: inherit;
+      font-size: 1rem;
+      letter-spacing: 0.15em;
+      padding: 12px 32px;
+      cursor: pointer;
+      text-transform: uppercase;
+      transition: background 0.15s, color 0.15s;
+      min-width: 260px;
+    }
+    .btn:hover { background: #fff; color: #000; }
+    .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+    .controls-box {
+      border: 1px solid #444;
+      padding: 16px 28px;
+      text-align: center;
+      line-height: 2;
+      font-size: 0.88rem;
+      color: #ccc;
+      max-width: 480px;
+      width: 100%;
+    }
+    .controls-box strong {
+      color: #fff;
+      display: block;
+      margin-bottom: 6px;
+      font-size: 1rem;
+      letter-spacing: 0.1em;
+    }
+    kbd {
+      background: #222;
+      border: 1px solid #555;
+      border-radius: 3px;
+      padding: 1px 6px;
+      font-family: inherit;
+    }
+
+    #status-msg {
+      font-size: 0.9rem;
+      color: #ff0;
+      letter-spacing: 0.1em;
+      min-height: 1.4em;
+      text-align: center;
+      max-width: 520px;
+    }
+
+    #share-section {
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+      width: 100%;
+      max-width: 540px;
+    }
+    #share-section.visible { display: flex; }
+    #share-hint { font-size: 0.78rem; opacity: 0.6; text-align: center; }
+    #share-link {
+      width: 100%;
+      background: #111;
+      border: 1px solid #444;
+      color: #0f0;
+      font-family: inherit;
+      font-size: 0.72rem;
+      padding: 8px 10px;
+      word-break: break-all;
+      text-align: center;
+      cursor: pointer;
+      user-select: all;
+    }
+    #copy-btn { font-size: 0.85rem; padding: 8px 20px; min-width: 140px; }
+
+    .divider { width: 60px; height: 2px; background: #444; }
+
+    /* ── Game screen ── */
+    #game-screen { padding: 0; gap: 0; position: relative; }
+
+    #score-bar {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      gap: 48px;
+      padding: 10px 0 6px;
+      font-size: clamp(1.4rem, 4vw, 2.2rem);
+      letter-spacing: 0.15em;
+      width: 100%;
+      flex-shrink: 0;
+    }
+    .player-label { font-size: 0.6em; opacity: 0.6; display: block; text-align: center; }
+    .score-val    { display: block; text-align: center; }
+
+    #canvas-wrap {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+      min-height: 0;
+    }
+
+    #gameCanvas {
+      display: block;
+      background: #000;
+      border-left: 2px solid #222;
+      border-right: 2px solid #222;
+    }
+
+    #game-msg {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      font-size: clamp(1rem, 3vw, 1.5rem);
+      letter-spacing: 0.2em;
+      text-align: center;
+      pointer-events: none;
+      text-shadow: 0 0 10px #fff;
+      white-space: nowrap;
+      background: rgba(0,0,0,0.6);
+      padding: 8px 20px;
+    }
+
+    #back-btn {
+      position: absolute;
+      bottom: 10px;
+      right: 14px;
+      font-size: 0.72rem;
+      padding: 5px 12px;
+      min-width: unset;
+      opacity: 0.45;
+    }
+    #back-btn:hover { opacity: 1; }
+  </style>
+</head>
+<body>
+<div id="app">
+
+  <!-- MENU -->
+  <div id="menu-screen" class="screen active">
+    <h1>PONG</h1>
+
+    <div class="controls-box">
+      <strong>HOW TO PLAY</strong>
+      <div><span style="color:#fff">Left paddle (Host / Player 1)</span> — <kbd>W</kbd> up &nbsp; <kbd>S</kbd> down</div>
+      <div><span style="color:#fff">Right paddle (Guest / Player 2)</span> — <kbd>↑</kbd> up &nbsp; <kbd>↓</kbd> down</div>
+      <div style="margin-top:8px;font-size:0.8em;opacity:0.6">
+        First to <strong style="color:#fff;opacity:1">7 points</strong> wins &nbsp;·&nbsp; <kbd>R</kbd> to restart
+      </div>
+    </div>
+
+    <div class="divider"></div>
+
+    <button class="btn" id="solo-btn">Solo — 2 players, 1 keyboard</button>
+    <button class="btn" id="host-btn">Host Multiplayer Game</button>
+    <button class="btn" id="join-btn" style="display:none">Join Game (link detected)</button>
+
+    <div id="status-msg"></div>
+
+    <div id="share-section">
+      <div id="share-hint">Share this link with your opponent:</div>
+      <div id="share-link"></div>
+      <button class="btn" id="copy-btn">Copy Link</button>
+    </div>
+  </div>
+
+  <!-- GAME -->
+  <div id="game-screen" class="screen">
+    <div id="score-bar">
+      <div>
+        <span class="player-label" id="label-left">LEFT</span>
+        <span class="score-val"    id="score-left">0</span>
+      </div>
+      <div style="opacity:0.3;font-size:0.55em">VS</div>
+      <div>
+        <span class="player-label" id="label-right">RIGHT</span>
+        <span class="score-val"    id="score-right">0</span>
+      </div>
+    </div>
+    <div id="canvas-wrap">
+      <canvas id="gameCanvas"></canvas>
+    </div>
+    <div id="game-msg"></div>
+    <button class="btn" id="back-btn">← Menu</button>
+  </div>
+
+</div>
+
+<!-- PeerJS for multiplayer signaling -->
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+
+<script>
+'use strict';
+
+// ═══════════════════════════════════════════════════════
+//  CONSTANTS
+// ═══════════════════════════════════════════════════════
+var CW = 800, CH = 500;
+var PW = 12, PH = 80, BS = 10;
+var PSPEED = 6, BSPEED = 5, BMAX = 14, BINC = 0.35;
+var WIN = 7;
+
+// ═══════════════════════════════════════════════════════
+//  DOM
+// ═══════════════════════════════════════════════════════
+var canvas      = document.getElementById('gameCanvas');
+var ctx         = canvas.getContext('2d');
+var soloBtn     = document.getElementById('solo-btn');
+var hostBtn     = document.getElementById('host-btn');
+var joinBtn     = document.getElementById('join-btn');
+var backBtn     = document.getElementById('back-btn');
+var copyBtn     = document.getElementById('copy-btn');
+var statusMsg   = document.getElementById('status-msg');
+var shareSection= document.getElementById('share-section');
+var shareLinkEl = document.getElementById('share-link');
+var scoreLeft   = document.getElementById('score-left');
+var scoreRight  = document.getElementById('score-right');
+var labelLeft   = document.getElementById('label-left');
+var labelRight  = document.getElementById('label-right');
+var gameMsg     = document.getElementById('game-msg');
+
+// ═══════════════════════════════════════════════════════
+//  STATE
+// ═══════════════════════════════════════════════════════
+var role = null;          // 'solo' | 'host' | 'guest'
+var running = false;
+var animId = null;
+var lastTs = 0;
+
+var paused   = true;
+var gameOver = false;
+var winner   = null;
+var pauseTimer = null;
+
+var score = { left: 0, right: 0 };
+var ball  = {};
+var pLeft = {}, pRight = {};
+var keys  = {};
+
+var peer = null;
+var conn = null;
+var guestLoop = null;
+var msgInterval = null;
+
+// ═══════════════════════════════════════════════════════
+//  CANVAS SIZING
+// ═══════════════════════════════════════════════════════
+function resizeCanvas() {
+  var wrap = document.getElementById('canvas-wrap');
+  var w = wrap.clientWidth  || window.innerWidth;
+  var h = wrap.clientHeight || (window.innerHeight - 80);
+  if (w === 0 || h === 0) { requestAnimationFrame(resizeCanvas); return; }
+  var scale = Math.min(w / CW, h / CH, 1);
+  canvas.style.width  = Math.floor(CW * scale) + 'px';
+  canvas.style.height = Math.floor(CH * scale) + 'px';
+}
+window.addEventListener('resize', resizeCanvas);
+
+// ═══════════════════════════════════════════════════════
+//  SCREEN HELPERS
+// ═══════════════════════════════════════════════════════
+function showScreen(id) {
+  document.querySelectorAll('.screen').forEach(function(s) {
+    s.classList.remove('active');
+  });
+  document.getElementById(id).classList.add('active');
+  if (id === 'game-screen') requestAnimationFrame(resizeCanvas);
+}
+
+function setStatus(msg, color) {
+  statusMsg.textContent = msg;
+  statusMsg.style.color = color || '#ff0';
+}
+
+function updateScoreUI() {
+  scoreLeft.textContent  = score.left;
+  scoreRight.textContent = score.right;
+}
+
+// ═══════════════════════════════════════════════════════
+//  GAME INIT
+// ═══════════════════════════════════════════════════════
+function freshBall() {
+  var angle = (Math.random() * 0.5 - 0.25) * Math.PI;
+  var dir   = Math.random() > 0.5 ? 1 : -1;
+  return {
+    x:  CW / 2 - BS / 2,
+    y:  CH / 2 - BS / 2,
+    vx: dir * BSPEED * Math.cos(angle),
+    vy: BSPEED * Math.sin(angle),
+  };
+}
+
+function schedulePause(ms) {
+  paused = true;
+  clearTimeout(pauseTimer);
+  pauseTimer = setTimeout(function() { paused = false; }, ms);
+}
+
+function initRound() {
+  ball   = freshBall();
+  pLeft  = { y: CH / 2 - PH / 2 };
+  pRight = { y: CH / 2 - PH / 2 };
+  schedulePause(1000);
+}
+
+function initGame() {
+  score    = { left: 0, right: 0 };
+  gameOver = false;
+  winner   = null;
+  initRound();
+  updateScoreUI();
+}
+
+// ═══════════════════════════════════════════════════════
+//  GAME LOOP
+// ═══════════════════════════════════════════════════════
+function startLoop() {
+  running = true;
+  lastTs  = performance.now();
+  animId  = requestAnimationFrame(loop);
+}
+
+function stopLoop() {
+  running = false;
+  if (animId) { cancelAnimationFrame(animId); animId = null; }
+  clearTimeout(pauseTimer);
+}
+
+function loop(ts) {
+  if (!running) return;
+  var dt = Math.min((ts - lastTs) / 16.67, 3);
+  lastTs = ts;
+  update(dt);
+  draw();
+  animId = requestAnimationFrame(loop);
+}
+
+function update(dt) {
+  if (gameOver) return;
+
+  if (role === 'solo') {
+    movePaddle(pLeft,  'KeyW',    'KeyS',       dt);
+    movePaddle(pRight, 'ArrowUp', 'ArrowDown',  dt);
+    if (!paused) updateBall(dt);
+
+  } else if (role === 'host') {
+    movePaddle(pLeft, 'KeyW', 'KeyS', dt);
+    if (!paused) updateBall(dt);
+    if (conn && conn.open) {
+      conn.send(buildState());
+    }
+
+  } else if (role === 'guest') {
+    // movement handled by guestLoop interval; rendering from host state
+  }
+}
+
+function movePaddle(p, upKey, downKey, dt) {
+  if (keys[upKey])   p.y -= PSPEED * dt;
+  if (keys[downKey]) p.y += PSPEED * dt;
+  p.y = Math.max(0, Math.min(CH - PH, p.y));
+}
+
+function updateBall(dt) {
+  ball.x += ball.vx * dt;
+  ball.y += ball.vy * dt;
+
+  if (ball.y <= 0)          { ball.y = 0;        ball.vy =  Math.abs(ball.vy); }
+  if (ball.y + BS >= CH)    { ball.y = CH - BS;  ball.vy = -Math.abs(ball.vy); }
+
+  checkPaddleHit(pLeft,  0,       'right');
+  checkPaddleHit(pRight, CW - PW, 'left');
+
+  if (ball.x + BS < 0) {
+    score.right++;
+    afterScore();
+  } else if (ball.x > CW) {
+    score.left++;
+    afterScore();
+  }
+}
+
+function checkPaddleHit(p, px, scoreSide) {
+  var hit = ball.x < px + PW && ball.x + BS > px &&
+            ball.y < p.y + PH && ball.y + BS > p.y;
+  if (!hit) return;
+
+  var rel   = (ball.y + BS / 2 - (p.y + PH / 2)) / (PH / 2);
+  var angle = rel * (Math.PI / 3.5);
+  var spd   = Math.min(Math.hypot(ball.vx, ball.vy) + BINC, BMAX);
+  var dir   = (scoreSide === 'left') ? -1 : 1;  // ball bounces toward opposite side
+
+  ball.vx = dir * spd * Math.cos(angle);
+  ball.vy = spd * Math.sin(angle);
+
+  if (scoreSide === 'right') ball.x = px + PW;      // left paddle: push right
+  else                       ball.x = px - BS;       // right paddle: push left
+}
+
+function afterScore() {
+  updateScoreUI();
+  if (score.left >= WIN)  { gameOver = true; winner = 'left';  return; }
+  if (score.right >= WIN) { gameOver = true; winner = 'right'; return; }
+  initRound();
+}
+
+function buildState() {
+  return {
+    ball:     { x: ball.x, y: ball.y, vx: ball.vx, vy: ball.vy },
+    pLeft:    { y: pLeft.y },
+    pRight:   { y: pRight.y },
+    score:    { left: score.left, right: score.right },
+    paused:   paused,
+    gameOver: gameOver,
+    winner:   winner,
+  };
+}
+
+function applyHostState(s) {
+  if (!s) return;
+  ball   = s.ball   || ball;
+  pLeft  = s.pLeft  || pLeft;
+  pRight = s.pRight || pRight;
+  score  = s.score  || score;
+  if (s.paused   !== undefined) paused   = s.paused;
+  if (s.gameOver !== undefined) gameOver = s.gameOver;
+  if (s.winner   !== undefined) winner   = s.winner;
+  updateScoreUI();
+}
+
+// ═══════════════════════════════════════════════════════
+//  DRAW
+// ═══════════════════════════════════════════════════════
+function draw() {
+  ctx.fillStyle = '#000';
+  ctx.fillRect(0, 0, CW, CH);
+
+  ctx.setLineDash([10, 10]);
+  ctx.strokeStyle = '#333';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(CW / 2, 0);
+  ctx.lineTo(CW / 2, CH);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0,       pLeft.y,  PW, PH);
+  ctx.fillRect(CW - PW, pRight.y, PW, PH);
+  ctx.fillRect(ball.x,  ball.y,   BS, BS);
+
+  var msg = '';
+  if (gameOver) msg = (winner === 'left' ? 'LEFT' : 'RIGHT') + ' WINS!  Press R to restart';
+  else if (paused) msg = 'GET READY…';
+  gameMsg.textContent = msg;
+}
+
+// ═══════════════════════════════════════════════════════
+//  KEYBOARD
+// ═══════════════════════════════════════════════════════
+window.addEventListener('keydown', function(e) {
+  keys[e.code] = true;
+  if (e.code === 'KeyR' && gameOver) {
+    initGame();
+  }
+  if (['ArrowUp','ArrowDown','Space'].indexOf(e.code) !== -1) {
+    e.preventDefault();
+  }
+});
+window.addEventListener('keyup', function(e) {
+  keys[e.code] = false;
+});
+
+// ═══════════════════════════════════════════════════════
+//  START / STOP
+// ═══════════════════════════════════════════════════════
+function startGame(r) {
+  role = r;
+  canvas.width  = CW;
+  canvas.height = CH;
+
+  if (role === 'host') {
+    labelLeft.textContent  = 'YOU (HOST)';
+    labelRight.textContent = 'OPPONENT';
+  } else if (role === 'guest') {
+    labelLeft.textContent  = 'OPPONENT';
+    labelRight.textContent = 'YOU (GUEST)';
+  } else {
+    labelLeft.textContent  = 'LEFT';
+    labelRight.textContent = 'RIGHT';
+  }
+
+  initGame();
+  showScreen('game-screen');
+  startLoop();
+
+  if (role === 'guest') {
+    guestLoop = setInterval(function() {
+      if (!conn || !conn.open) return;
+      movePaddle(pRight, 'ArrowUp', 'ArrowDown', 1);
+      conn.send({ paddleY: pRight.y });
+    }, 16);
+  }
+}
+
+function stopGame() {
+  stopLoop();
+  clearInterval(guestLoop);
+  guestLoop = null;
+  if (peer) { peer.destroy(); peer = null; }
+  conn = null;
+}
+
+// ═══════════════════════════════════════════════════════
+//  BUTTONS
+// ═══════════════════════════════════════════════════════
+backBtn.addEventListener('click', function() {
+  stopGame();
+  shareSection.classList.remove('visible');
+  joinBtn.style.display = 'none';
+  setStatus('');
+  history.replaceState(null, '', location.pathname + location.search);
+  showScreen('menu-screen');
+});
+
+soloBtn.addEventListener('click', function() {
+  stopGame();
+  startGame('solo');
+});
+
+hostBtn.addEventListener('click', function() {
+  stopGame();
+  hostBtn.disabled = true;
+  setStatus('Connecting to signaling server…');
+
+  peer = new Peer(undefined, { debug: 0 });
+
+  peer.on('open', function(id) {
+    var url = location.href.split('#')[0] + '#peer=' + id;
+    shareLinkEl.textContent = url;
+    shareSection.classList.add('visible');
+    setStatus('Waiting for opponent to join…');
+    hostBtn.disabled = false;
+  });
+
+  peer.on('connection', function(c) {
+    conn = c;
+    setStatus('Opponent connected! Starting…', '#0f0');
+    conn.on('open', function() {
+      setTimeout(function() { startGame('host'); }, 600);
+    });
+    conn.on('data', function(data) {
+      if (data && data.paddleY !== undefined) {
+        pRight.y = Math.max(0, Math.min(CH - PH, data.paddleY));
+      }
+    });
+    conn.on('close', function() { setStatus('Opponent disconnected.', '#f44'); });
+    conn.on('error', function(e) { setStatus('Connection error.', '#f44'); });
+  });
+
+  peer.on('error', function(e) {
+    setStatus('PeerJS error: ' + e.type, '#f44');
+    hostBtn.disabled = false;
+  });
+});
+
+copyBtn.addEventListener('click', function() {
+  var txt = shareLinkEl.textContent;
+  if (navigator.clipboard) {
+    navigator.clipboard.writeText(txt).then(function() {
+      copyBtn.textContent = 'Copied!';
+      setTimeout(function() { copyBtn.textContent = 'Copy Link'; }, 2000);
+    });
+  } else {
+    var ta = document.createElement('textarea');
+    ta.value = txt;
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand('copy');
+    document.body.removeChild(ta);
+    copyBtn.textContent = 'Copied!';
+    setTimeout(function() { copyBtn.textContent = 'Copy Link'; }, 2000);
+  }
+});
+
+// ═══════════════════════════════════════════════════════
+//  GUEST — auto-detect join link
+// ═══════════════════════════════════════════════════════
+(function tryJoin() {
+  var m = location.hash.match(/#peer=([^&]+)/);
+  if (!m) return;
+  var hostId = m[1];
+  joinBtn.style.display = 'block';
+
+  joinBtn.addEventListener('click', function handler() {
+    joinBtn.removeEventListener('click', handler);
+    stopGame();
+    joinBtn.disabled = true;
+    setStatus('Connecting to host…');
+
+    peer = new Peer(undefined, { debug: 0 });
+
+    peer.on('open', function() {
+      conn = peer.connect(hostId, { reliable: false });
+
+      conn.on('open', function() {
+        setStatus('Connected! Starting…', '#0f0');
+        setTimeout(function() { startGame('guest'); }, 600);
+      });
+
+      conn.on('data', function(data) {
+        applyHostState(data);
+      });
+
+      conn.on('close', function() { setStatus('Host disconnected.', '#f44'); });
+      conn.on('error', function() { setStatus('Connection error.', '#f44'); });
+    });
+
+    peer.on('error', function(e) {
+      setStatus('PeerJS error: ' + e.type, '#f44');
+      joinBtn.disabled = false;
+    });
+  });
+})();
+</script>
+</body>
+</html>
