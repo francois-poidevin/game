@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Games</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    body {
+      background: #000;
+      color: #fff;
+      font-family: 'Courier New', Courier, monospace;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 48px;
+      padding: 40px 24px;
+    }
+
+    h1 {
+      font-size: clamp(2rem, 6vw, 3.5rem);
+      letter-spacing: 0.3em;
+      text-transform: uppercase;
+      text-shadow: 0 0 20px #fff;
+    }
+
+    .subtitle {
+      font-size: 0.85rem;
+      opacity: 0.4;
+      letter-spacing: 0.2em;
+      margin-top: -36px;
+    }
+
+    .games {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 24px;
+      justify-content: center;
+    }
+
+    .game-card {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 16px;
+      border: 2px solid #fff;
+      padding: 36px 48px;
+      text-decoration: none;
+      color: #fff;
+      transition: background 0.15s, color 0.15s;
+      min-width: 220px;
+    }
+    .game-card:hover {
+      background: #fff;
+      color: #000;
+    }
+
+    .game-icon {
+      font-size: 3rem;
+      line-height: 1;
+    }
+
+    .game-title {
+      font-size: 1.3rem;
+      letter-spacing: 0.25em;
+      text-transform: uppercase;
+    }
+
+    .game-desc {
+      font-size: 0.75rem;
+      opacity: 0.6;
+      text-align: center;
+      letter-spacing: 0.08em;
+      line-height: 1.6;
+    }
+
+    footer {
+      font-size: 0.7rem;
+      opacity: 0.25;
+      letter-spacing: 0.15em;
+    }
+  </style>
+</head>
+<body>
+
+  <h1>GAMES</h1>
+  <div class="subtitle">vibecoded</div>
+
+  <div class="games">
+    <a class="game-card" href="pong/index.html">
+      <div class="game-icon">🏓</div>
+      <div class="game-title">Pong</div>
+      <div class="game-desc">
+        Classic arcade game<br>
+        Solo or multiplayer P2P
+      </div>
+    </a>
+  </div>
+
+  <footer>ADD MORE GAMES TO GROW THIS COLLECTION</footer>
+
+</body>
+</html>
