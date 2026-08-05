@@ -1,0 +1,903 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Basketball Hoop — Multiplayer</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    body {
+      background: #0d1b2a;
+      color: #eee;
+      font-family: 'Segoe UI', system-ui, sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      height: 100vh;
+      overflow: hidden;
+    }
+
+    #app {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      width: 100%;
+      height: 100%;
+    }
+
+    .screen {
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+      height: 100%;
+      gap: 18px;
+      padding: 24px;
+    }
+    .screen.active { display: flex; }
+
+    h1 {
+      font-size: clamp(2rem, 6vw, 3.5rem);
+      font-weight: 800;
+      letter-spacing: 0.05em;
+    }
+
+    .subtitle {
+      font-size: 0.88rem;
+      color: #778;
+      letter-spacing: 0.08em;
+    }
+
+    .btn {
+      background: transparent;
+      border: 2px solid #e94560;
+      color: #e94560;
+      font-family: inherit;
+      font-size: 0.95rem;
+      font-weight: 600;
+      letter-spacing: 0.08em;
+      padding: 11px 32px;
+      cursor: pointer;
+      text-transform: uppercase;
+      transition: background 0.15s, color 0.15s;
+      min-width: 260px;
+    }
+    .btn:hover { background: #e94560; color: #fff; }
+    .btn:disabled { opacity: 0.35; cursor: not-allowed; }
+    .btn.secondary { border-color: #4fc3f7; color: #4fc3f7; }
+    .btn.secondary:hover { background: #4fc3f7; color: #000; }
+
+    #status-msg {
+      font-size: 0.85rem;
+      color: #ffd54f;
+      letter-spacing: 0.06em;
+      min-height: 1.3em;
+      text-align: center;
+      max-width: 480px;
+    }
+
+    #share-section {
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+      width: 100%;
+      max-width: 520px;
+    }
+    #share-section.visible { display: flex; }
+    #share-hint { font-size: 0.76rem; color: #778; text-align: center; }
+    #share-link {
+      width: 100%;
+      background: #0a1520;
+      border: 1px solid #1e3a5f;
+      color: #4fc3f7;
+      font-family: monospace;
+      font-size: 0.72rem;
+      padding: 8px 10px;
+      word-break: break-all;
+      text-align: center;
+      cursor: pointer;
+      user-select: all;
+    }
+    #copy-btn { font-size: 0.82rem; padding: 8px 20px; min-width: 140px; }
+
+    .divider { width: 50px; height: 1px; background: #1e3a5f; }
+
+    .how-to {
+      border: 1px solid #1e3a5f;
+      padding: 14px 24px;
+      font-size: 0.82rem;
+      color: #99a;
+      line-height: 1.9;
+      max-width: 420px;
+      width: 100%;
+      text-align: center;
+    }
+    .how-to strong { color: #eee; display: block; margin-bottom: 4px; }
+
+    /* ── Game screen ── */
+    #game-screen { padding: 0; gap: 0; position: relative; }
+
+    #score-bar {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      gap: 40px;
+      padding: 8px 0 5px;
+      font-size: clamp(1.4rem, 4vw, 2rem);
+      font-weight: 800;
+      width: 100%;
+      flex-shrink: 0;
+      background: #0a1520;
+      border-bottom: 1px solid #1e3a5f;
+    }
+    .player-label { font-size: 0.52em; font-weight: 400; color: #778; display: block; text-align: center; }
+    .score-val    { display: block; text-align: center; }
+    #score-me   { color: #e94560; }
+    #score-them { color: #4fc3f7; }
+
+    #canvas-wrap {
+      flex: 1;
+      width: 100%;
+      min-height: 0;
+      position: relative;
+    }
+
+    #gameCanvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    #game-msg {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      font-size: clamp(1rem, 3vw, 1.4rem);
+      font-weight: 700;
+      letter-spacing: 0.12em;
+      text-align: center;
+      pointer-events: none;
+      background: rgba(10,21,32,0.82);
+      padding: 10px 24px;
+      border: 1px solid #e94560;
+      white-space: nowrap;
+    }
+    #game-msg:empty { display: none; }
+
+    #hint-bar {
+      font-size: 0.72rem;
+      color: #445;
+      padding: 4px 0 5px;
+      text-align: center;
+      width: 100%;
+      flex-shrink: 0;
+      background: #0a1520;
+      border-top: 1px solid #1e3a5f;
+    }
+
+    #back-btn {
+      position: absolute;
+      bottom: 8px;
+      right: 12px;
+      font-size: 0.7rem;
+      padding: 4px 10px;
+      min-width: unset;
+      opacity: 0.35;
+    }
+    #back-btn:hover { opacity: 1; }
+  </style>
+</head>
+<body>
+<div id="app">
+
+  <!-- MENU -->
+  <div id="menu-screen" class="screen active">
+    <h1>🏀 Basketball Hoop</h1>
+    <p class="subtitle">2-Player Multiplayer</p>
+
+    <div class="how-to">
+      <strong>HOW TO PLAY</strong>
+      Click your ball to freeze it · Drag forward · Release to shoot<br>
+      First to <strong style="color:#e94560">10 points</strong> wins
+    </div>
+
+    <div class="divider"></div>
+
+    <button class="btn" id="host-btn">Host Game</button>
+    <button class="btn secondary" id="join-btn" style="display:none">Join Game (link detected)</button>
+
+    <div id="status-msg"></div>
+
+    <div id="share-section">
+      <div id="share-hint">Share this link with your opponent:</div>
+      <div id="share-link"></div>
+      <button class="btn secondary" id="copy-btn">Copy Link</button>
+    </div>
+  </div>
+
+  <!-- GAME -->
+  <div id="game-screen" class="screen">
+    <div id="score-bar">
+      <div>
+        <span class="player-label" id="label-me">YOU</span>
+        <span class="score-val" id="score-me">0</span>
+      </div>
+      <div style="font-size:0.45em;color:#334;font-weight:400">VS</div>
+      <div>
+        <span class="player-label" id="label-them">OPPONENT</span>
+        <span class="score-val" id="score-them">0</span>
+      </div>
+    </div>
+
+    <div id="canvas-wrap">
+      <canvas id="gameCanvas"></canvas>
+      <div id="game-msg"></div>
+    </div>
+
+    <div id="hint-bar">Click your ball (red) to freeze · Drag forward · Release to shoot</div>
+    <button class="btn" id="back-btn">← Menu</button>
+  </div>
+
+</div>
+
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/matter-js/0.19.0/matter.min.js"></script>
+<script>
+'use strict';
+
+// ═══════════════════════════════════════════════════════
+//  CONSTANTS
+// ═══════════════════════════════════════════════════════
+var WIN_SCORE   = 10;
+var BALL_R      = 22;
+var HOOP_Y_FRAC = 0.40;
+var HOOP_HALF   = 48;   // half-width of hoop gap (centre to rim centre)
+var RIM_R       = 9;    // rim circle radius
+var GRAVITY_Y   = 1.8;
+var RESTITUTION = 0.45;
+var FRICTION    = 0.05;
+var WALL_T      = 60;   // thick walls so fast balls can't tunnel through
+var SEND_MS     = 33;   // ~30 fps network send
+
+// ═══════════════════════════════════════════════════════
+//  DOM
+// ═══════════════════════════════════════════════════════
+var canvas      = document.getElementById('gameCanvas');
+var ctx         = canvas.getContext('2d');
+var hostBtn     = document.getElementById('host-btn');
+
+var backBtn     = document.getElementById('back-btn');
+var copyBtn     = document.getElementById('copy-btn');
+var statusMsg   = document.getElementById('status-msg');
+var shareSection= document.getElementById('share-section');
+var shareLinkEl = document.getElementById('share-link');
+var scoreMe     = document.getElementById('score-me');
+var scoreThem   = document.getElementById('score-them');
+var labelMe     = document.getElementById('label-me');
+var labelThem   = document.getElementById('label-them');
+var gameMsg     = document.getElementById('game-msg');
+
+// ═══════════════════════════════════════════════════════
+//  STATE
+// ═══════════════════════════════════════════════════════
+var role = null;   // 'host' | 'guest'
+var peer = null;
+var conn = null;
+
+var W = 0, H = 0;
+
+// Matter.js
+var engine, world, runner;
+var myBall    = null;
+var theirBall = null;
+var rimLeft   = null;
+var rimRight  = null;
+
+// Hoop scoring geometry
+var hoopCX = 0, hoopCY = 0;
+
+// Scores
+var myScore    = 0;
+var theirScore = 0;
+
+// Drag / shoot
+var ballFrozen = false;
+var frozenPos  = null;
+var dragging   = false;
+var mouseX = 0, mouseY = 0;
+
+// Scoring detection (prev Y)
+var myPrevY    = null;
+var theirPrevY = null;
+
+var animId    = null;
+var lastSendTs = 0;
+var gameOver  = false;
+
+// ═══════════════════════════════════════════════════════
+//  SCREEN HELPERS
+// ═══════════════════════════════════════════════════════
+function showScreen(id) {
+  document.querySelectorAll('.screen').forEach(function(s) { s.classList.remove('active'); });
+  document.getElementById(id).classList.add('active');
+  if (id === 'game-screen') { requestAnimationFrame(resizeCanvas); }
+}
+
+function setStatus(msg, color) {
+  statusMsg.textContent = msg;
+  statusMsg.style.color = color || '#ffd54f';
+}
+
+function updateScoreUI() {
+  scoreMe.textContent   = myScore;
+  scoreThem.textContent = theirScore;
+}
+
+// ═══════════════════════════════════════════════════════
+//  PEERJS CONNECTION  (same pattern as pong)
+// ═══════════════════════════════════════════════════════
+hostBtn.addEventListener('click', function() {
+  hostBtn.disabled = true;
+  setStatus('Connecting to signaling server…');
+
+  peer = new Peer(undefined, { debug: 0 });
+
+  peer.on('open', function(id) {
+    role = 'host';
+    var url = location.href.split('#')[0] + '#peer=' + id;
+    shareLinkEl.textContent = url;
+    shareSection.classList.add('visible');
+    setStatus('Waiting for opponent… share the link below.');
+    hostBtn.disabled = false;
+  });
+
+  peer.on('connection', function(c) {
+    conn = c;
+    setStatus('Opponent connected! Starting…', '#69f0ae');
+    conn.on('open', function() {
+      setTimeout(function() { startGame('host'); }, 600);
+    });
+    conn.on('data', handleMsg);
+    conn.on('close', function() { setStatus('Opponent disconnected.', '#ef5350'); });
+    conn.on('error', function() { setStatus('Connection error.', '#ef5350'); });
+  });
+
+  peer.on('error', function(e) {
+    setStatus('PeerJS error: ' + e.type, '#ef5350');
+    hostBtn.disabled = false;
+  });
+});
+
+copyBtn.addEventListener('click', function() {
+  var txt = shareLinkEl.textContent;
+  if (navigator.clipboard) {
+    navigator.clipboard.writeText(txt).then(function() {
+      copyBtn.textContent = 'Copied!';
+      setTimeout(function() { copyBtn.textContent = 'Copy Link'; }, 2000);
+    });
+  } else {
+    var ta = document.createElement('textarea');
+    ta.value = txt; document.body.appendChild(ta); ta.select();
+    document.execCommand('copy'); document.body.removeChild(ta);
+    copyBtn.textContent = 'Copied!';
+    setTimeout(function() { copyBtn.textContent = 'Copy Link'; }, 2000);
+  }
+});
+
+// ── Guest: auto-join when URL contains #peer=<id> ────────────────────────────
+(function tryJoin() {
+  var m = location.hash.match(/#peer=([^&]+)/);
+  if (!m) return;
+  var hostId = m[1];
+
+  // Hide host button, show we detected a game link
+  hostBtn.style.display = 'none';
+  setStatus('Game link detected — connecting…');
+
+  peer = new Peer(undefined, { debug: 0 });
+
+  peer.on('open', function() {
+    role = 'guest';
+    setStatus('Reaching host…');
+    conn = peer.connect(hostId, { reliable: false });
+
+    conn.on('open', function() {
+      setStatus('Connected! Starting…', '#69f0ae');
+      setTimeout(function() { startGame('guest'); }, 600);
+    });
+    conn.on('data', handleMsg);
+    conn.on('close', function() { setStatus('Host disconnected.', '#ef5350'); });
+    conn.on('error', function() { setStatus('Connection error.', '#ef5350'); });
+  });
+
+  peer.on('error', function(e) {
+    setStatus('PeerJS error: ' + e.type + ' — reload and try again.', '#ef5350');
+  });
+})();
+
+// ═══════════════════════════════════════════════════════
+//  NETWORK MESSAGES
+// ═══════════════════════════════════════════════════════
+function send(obj) {
+  if (conn && conn.open) conn.send(obj);
+}
+
+function handleMsg(msg) {
+  if (!msg) return;
+  if (msg.type === 'ball' && theirBall) {
+    Matter.Body.setPosition(theirBall, { x: msg.x, y: msg.y });
+    Matter.Body.setVelocity(theirBall, { x: msg.vx, y: msg.vy });
+    Matter.Body.setAngle(theirBall, msg.a);
+    Matter.Body.setAngularVelocity(theirBall, msg.av);
+  }
+  if (msg.type === 'score') {
+    theirScore = msg.s;
+    updateScoreUI();
+    checkWin();
+  }
+  if (msg.type === 'restart') {
+    resetGame();
+  }
+}
+
+// ═══════════════════════════════════════════════════════
+//  GAME START / STOP
+// ═══════════════════════════════════════════════════════
+function startGame(r) {
+  role = r;
+  labelMe.textContent   = r === 'host' ? 'YOU (HOST)'  : 'YOU (GUEST)';
+  labelThem.textContent = r === 'host' ? 'OPPONENT'    : 'OPPONENT';
+  showScreen('game-screen');
+  // resizeCanvas is called inside showScreen via rAF
+  requestAnimationFrame(function() {
+    resizeCanvas();
+    buildWorld();
+    bindInput();
+    startLoop();
+  });
+}
+
+function stopGame() {
+  if (animId) { cancelAnimationFrame(animId); animId = null; }
+  if (runner)  { Matter.Runner.stop(runner); }
+  if (engine)  { Matter.World.clear(world); Matter.Engine.clear(engine); }
+  if (peer)    { peer.destroy(); peer = null; }
+  conn = null;
+  myBall = theirBall = rimLeft = rimRight = null;
+  ballFrozen = dragging = false;
+}
+
+backBtn.addEventListener('click', function() {
+  stopGame();
+  shareSection.classList.remove('visible');
+  hostBtn.style.display = 'block';
+  setStatus('');
+  history.replaceState(null, '', location.pathname + location.search);
+  showScreen('menu-screen');
+});
+
+// ═══════════════════════════════════════════════════════
+//  CANVAS SIZING
+// ═══════════════════════════════════════════════════════
+function resizeCanvas() {
+  var wrap = document.getElementById('canvas-wrap');
+  W = canvas.width  = wrap.clientWidth  || window.innerWidth;
+  H = canvas.height = wrap.clientHeight || (window.innerHeight - 80);
+}
+
+// ═══════════════════════════════════════════════════════
+//  PHYSICS WORLD
+// ═══════════════════════════════════════════════════════
+function buildWorld() {
+  if (engine) {
+    Matter.Runner.stop(runner);
+    Matter.World.clear(world);
+    Matter.Engine.clear(engine);
+  }
+
+  engine = Matter.Engine.create({ gravity: { y: GRAVITY_Y } });
+  world  = engine.world;
+
+  // ── Walls (thick so fast balls can't tunnel through) ──
+  var wo = { isStatic: true, restitution: 0.4, friction: 0.05, label: 'wall',
+             collisionFilter: { category: 0x0010, mask: 0x0001 | 0x0002 } };
+  Matter.World.add(world, [
+    Matter.Bodies.rectangle(W / 2, -WALL_T / 2,       W + WALL_T * 2, WALL_T, wo), // top
+    Matter.Bodies.rectangle(W / 2,  H + WALL_T / 2,   W + WALL_T * 2, WALL_T, wo), // bottom
+    Matter.Bodies.rectangle(-WALL_T / 2,   H / 2, WALL_T, H + WALL_T * 2, wo),     // left
+    Matter.Bodies.rectangle(W + WALL_T / 2, H / 2, WALL_T, H + WALL_T * 2, wo),    // right
+  ]);
+
+  buildHoop();
+
+  // ── My ball ──
+  var myX = role === 'host' ? W * 0.15 : W * 0.30;
+  myBall = Matter.Bodies.circle(myX, H * 0.55, BALL_R, {
+    restitution: RESTITUTION, friction: FRICTION, frictionAir: 0.013,
+    label: 'myBall',
+    collisionFilter: { category: 0x0001, mask: 0x0002 | 0x0004 | 0x0008 | 0x0010 },
+  });
+
+  // ── Their ball (position driven by network) ──
+  var theirX = role === 'host' ? W * 0.30 : W * 0.15;
+  theirBall = Matter.Bodies.circle(theirX, H * 0.55, BALL_R, {
+    restitution: RESTITUTION, friction: FRICTION, frictionAir: 0.013,
+    label: 'theirBall',
+    collisionFilter: { category: 0x0002, mask: 0x0001 | 0x0004 | 0x0008 | 0x0010 },
+  });
+
+  Matter.World.add(world, [myBall, theirBall]);
+
+  myPrevY    = myBall.position.y;
+  theirPrevY = theirBall.position.y;
+  ballFrozen = false;
+  dragging   = false;
+  gameOver   = false;
+  gameMsg.textContent = '';
+
+  runner = Matter.Runner.create();
+  Matter.Runner.run(runner, engine);
+}
+
+function buildHoop() {
+  // Hoop hangs on the right wall
+  // Centre of gap is at (W - HOOP_HALF - RIM_R, H * HOOP_Y_FRAC)
+  // so right rim sits against the right wall area
+  hoopCX = W - HOOP_HALF - RIM_R - 4;
+  hoopCY = H * HOOP_Y_FRAC;
+
+  var rimOpts = {
+    isStatic: true, restitution: 0.3, friction: 0.1, label: 'rim',
+    collisionFilter: { category: 0x0004, mask: 0x0001 | 0x0002 },
+  };
+
+  rimLeft  = Matter.Bodies.circle(hoopCX - HOOP_HALF, hoopCY, RIM_R, rimOpts);
+  rimRight = Matter.Bodies.circle(hoopCX + HOOP_HALF, hoopCY, RIM_R, rimOpts);
+
+  var backboard = Matter.Bodies.rectangle(W - 6, hoopCY, 12, HOOP_HALF * 2 + 60, {
+    isStatic: true, restitution: 0.4, friction: 0.1, label: 'backboard',
+    collisionFilter: { category: 0x0008, mask: 0x0001 | 0x0002 },
+  });
+
+  Matter.World.add(world, [rimLeft, rimRight, backboard]);
+}
+
+// ═══════════════════════════════════════════════════════
+//  SCORING
+// ═══════════════════════════════════════════════════════
+function checkScoring() {
+  if (!myBall) return;
+
+  var mx = myBall.position.x;
+  var my = myBall.position.y;
+
+  // Ball must cross hoopCY downward and be within the gap (inner edges of rims)
+  var gapL = hoopCX - HOOP_HALF + RIM_R;
+  var gapR = hoopCX + HOOP_HALF - RIM_R;
+
+  if (myPrevY !== null && myPrevY < hoopCY && my >= hoopCY) {
+    if (mx > gapL && mx < gapR) {
+      myScore++;
+      updateScoreUI();
+      send({ type: 'score', s: myScore });
+      checkWin();
+      if (!gameOver) respawnMyBall();
+    }
+  }
+  myPrevY = my;
+}
+
+function respawnMyBall() {
+  var x = role === 'host' ? W * 0.15 : W * 0.30;
+  Matter.Body.setPosition(myBall, { x: x, y: H * 0.55 });
+  Matter.Body.setVelocity(myBall, { x: 0, y: 0 });
+  Matter.Body.setAngularVelocity(myBall, 0);
+  Matter.Body.setStatic(myBall, false);
+  ballFrozen = false;
+  dragging   = false;
+  myPrevY    = H * 0.55;
+}
+
+// ═══════════════════════════════════════════════════════
+//  INPUT
+// ═══════════════════════════════════════════════════════
+function bindInput() {
+  canvas.addEventListener('mousedown',  onDown);
+  canvas.addEventListener('mousemove',  onMove);
+  canvas.addEventListener('mouseup',    onUp);
+  canvas.addEventListener('mouseleave', onUp);
+  canvas.addEventListener('touchstart', function(e) { e.preventDefault(); onDown(e.touches[0]); }, { passive: false });
+  canvas.addEventListener('touchmove',  function(e) { e.preventDefault(); onMove(e.touches[0]); }, { passive: false });
+  canvas.addEventListener('touchend',   function(e) { e.preventDefault(); onUp(e.changedTouches[0]); }, { passive: false });
+}
+
+function cvt(e) {
+  var r = canvas.getBoundingClientRect();
+  var sx = canvas.width  / r.width;
+  var sy = canvas.height / r.height;
+  return { x: (e.clientX - r.left) * sx, y: (e.clientY - r.top) * sy };
+}
+
+function onDown(e) {
+  if (gameOver || !myBall) return;
+  var p = cvt(e);
+  mouseX = p.x; mouseY = p.y;
+  var bx = myBall.position.x, by = myBall.position.y;
+  if ((p.x - bx) * (p.x - bx) + (p.y - by) * (p.y - by) < (BALL_R + 18) * (BALL_R + 18)) {
+    if (!ballFrozen) {
+      ballFrozen = true;
+      frozenPos  = { x: bx, y: by };
+      Matter.Body.setStatic(myBall, true);
+      Matter.Body.setVelocity(myBall, { x: 0, y: 0 });
+      Matter.Body.setAngularVelocity(myBall, 0);
+    }
+    dragging = true;
+  }
+}
+
+function onMove(e) {
+  var p = cvt(e);
+  mouseX = p.x; mouseY = p.y;
+}
+
+function onUp(e) {
+  if (!dragging || !ballFrozen) { dragging = false; return; }
+  var p = cvt(e);
+  mouseX = p.x; mouseY = p.y;
+
+  var dx = p.x - frozenPos.x;
+  var dy = p.y - frozenPos.y;
+  var len = Math.sqrt(dx * dx + dy * dy);
+
+  Matter.Body.setStatic(myBall, false);
+  if (len > 6) {
+    var power = Math.min(len, 400) / 400;
+    var spd   = power * 42;
+    Matter.Body.setVelocity(myBall, { x: dx / len * spd, y: dy / len * spd });
+  }
+  ballFrozen = false;
+  dragging   = false;
+  myPrevY    = myBall.position.y;
+}
+
+// ═══════════════════════════════════════════════════════
+//  GAME LOOP
+// ═══════════════════════════════════════════════════════
+function startLoop() {
+  if (animId) cancelAnimationFrame(animId);
+  loop();
+}
+
+function loop() {
+  animId = requestAnimationFrame(loop);
+  checkScoring();
+  draw();
+
+  var now = performance.now();
+  if (now - lastSendTs > SEND_MS && myBall) {
+    lastSendTs = now;
+    send({ type: 'ball',
+      x: myBall.position.x, y: myBall.position.y,
+      vx: myBall.velocity.x, vy: myBall.velocity.y,
+      a: myBall.angle, av: myBall.angularVelocity });
+  }
+}
+
+// ═══════════════════════════════════════════════════════
+//  DRAW
+// ═══════════════════════════════════════════════════════
+function draw() {
+  // Background
+  var bg = ctx.createLinearGradient(0, 0, 0, H);
+  bg.addColorStop(0, '#0d1b2a');
+  bg.addColorStop(1, '#162030');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, W, H);
+
+  // Court lines
+  ctx.strokeStyle = 'rgba(255,255,255,0.04)';
+  ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(W / 2, 0); ctx.lineTo(W / 2, H); ctx.stroke();
+  if (rimLeft) {
+    ctx.beginPath();
+    ctx.arc(rimLeft.position.x, rimLeft.position.y, W * 0.28, -Math.PI * 0.6, Math.PI * 0.6);
+    ctx.stroke();
+  }
+
+  drawHoop();
+  drawNet();
+  drawBall(theirBall, '#4fc3f7', false);
+  drawBall(myBall,    '#e94560', true);
+  if (dragging && ballFrozen && frozenPos) drawAim();
+}
+
+function drawHoop() {
+  if (!rimLeft || !rimRight) return;
+  var lx = rimLeft.position.x,  ly = rimLeft.position.y;
+  var rx = rimRight.position.x;
+
+  // Backboard
+  ctx.fillStyle = '#c8c8c8';
+  ctx.fillRect(rx + RIM_R + 2, ly - HOOP_HALF - 20, 10, HOOP_HALF * 2 + 40);
+  ctx.strokeStyle = '#888';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(rx + RIM_R + 2, ly - HOOP_HALF - 20, 10, HOOP_HALF * 2 + 40);
+
+  // Support arm from backboard to right rim
+  ctx.strokeStyle = '#888';
+  ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.moveTo(rx + RIM_R + 2, ly); ctx.lineTo(rx, ly); ctx.stroke();
+
+  // Rim bar
+  ctx.strokeStyle = '#e07b00';
+  ctx.lineWidth   = RIM_R * 2;
+  ctx.lineCap     = 'round';
+  ctx.beginPath(); ctx.moveTo(lx, ly); ctx.lineTo(rx, ly); ctx.stroke();
+
+  // Rim caps
+  ctx.fillStyle = '#e07b00';
+  ctx.beginPath(); ctx.arc(lx, ly, RIM_R, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(rx, ly, RIM_R, 0, Math.PI * 2); ctx.fill();
+}
+
+function drawNet() {
+  if (!rimLeft || !rimRight) return;
+  var lx = rimLeft.position.x,  ly = rimLeft.position.y;
+  var rx = rimRight.position.x;
+  var netH = 50, segs = 6;
+
+  ctx.strokeStyle = 'rgba(255,255,255,0.28)';
+  ctx.lineWidth   = 1.5;
+
+  for (var i = 0; i <= segs; i++) {
+    var t    = i / segs;
+    var topX = lx + (rx - lx) * t;
+    var botX = lx + (rx - lx) * (0.5 + (t - 0.5) * 0.5);
+    ctx.beginPath();
+    ctx.moveTo(topX, ly);
+    ctx.quadraticCurveTo(topX, ly + netH * 0.6, botX, ly + netH);
+    ctx.stroke();
+  }
+  for (var row = 1; row <= 3; row++) {
+    var tr = row / 4;
+    var yr = ly + netH * tr;
+    var xl = lx + (rx - lx) * (0.5 - (1 - tr) * 0.46);
+    var xr = lx + (rx - lx) * (0.5 + (1 - tr) * 0.46);
+    ctx.beginPath(); ctx.moveTo(xl, yr); ctx.lineTo(xr, yr); ctx.stroke();
+  }
+}
+
+function drawBall(ball, color, isMe) {
+  if (!ball) return;
+  var x = ball.position.x, y = ball.position.y;
+  var r = BALL_R;
+
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(ball.angle);
+
+  // Shadow
+  ctx.beginPath();
+  ctx.ellipse(0, r + 4, r * 0.72, r * 0.2, 0, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(0,0,0,0.25)';
+  ctx.fill();
+
+  // Body
+  var gr = ctx.createRadialGradient(-r * 0.3, -r * 0.3, r * 0.08, 0, 0, r);
+  gr.addColorStop(0, lighten(color, 55));
+  gr.addColorStop(1, color);
+  ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2);
+  ctx.fillStyle = gr; ctx.fill();
+
+  // Seams
+  ctx.strokeStyle = darken(color, 40);
+  ctx.lineWidth   = 1.8;
+  ctx.beginPath(); ctx.moveTo(-r, 0); ctx.lineTo(r, 0); ctx.stroke();
+  ctx.beginPath(); ctx.arc(0, 0, r * 0.6, -0.45, 0.45); ctx.stroke();
+  ctx.beginPath(); ctx.arc(0, 0, r * 0.6, Math.PI - 0.45, Math.PI + 0.45); ctx.stroke();
+
+  // Frozen ring
+  if (isMe && ballFrozen) {
+    ctx.strokeStyle = 'rgba(255,255,255,0.7)';
+    ctx.lineWidth   = 2;
+    ctx.setLineDash([5, 5]);
+    ctx.beginPath(); ctx.arc(0, 0, r + 6, 0, Math.PI * 2); ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  ctx.restore();
+}
+
+function drawAim() {
+  var bx = frozenPos.x, by = frozenPos.y;
+  var dx = mouseX - bx, dy = mouseY - by;
+  var len = Math.sqrt(dx * dx + dy * dy);
+  if (len < 4) return;
+
+  var power = Math.min(len, 400) / 400;
+  var vx = dx / len * power * 42;
+  var vy = dy / len * power * 42;
+
+  ctx.save();
+  ctx.globalAlpha = 0.7;
+
+  // Trajectory preview
+  var hue = 120 - power * 120;
+  ctx.strokeStyle = 'hsl(' + hue + ',88%,58%)';
+  ctx.lineWidth   = 2.5;
+  ctx.setLineDash([7, 5]);
+  ctx.beginPath();
+  var cx = bx, cy = by, cvx = vx, cvy = vy;
+  ctx.moveTo(cx, cy);
+  for (var i = 0; i < 45; i++) {
+    cvy += GRAVITY_Y;
+    cvx *= 0.988; cvy *= 0.988;
+    cx  += cvx;   cy  += cvy;
+    if (cx < 0 || cx > W || cy > H + 20) break;
+    ctx.lineTo(cx, cy);
+  }
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Pull line
+  ctx.strokeStyle = 'rgba(255,255,255,0.35)';
+  ctx.lineWidth   = 1.5;
+  ctx.beginPath(); ctx.moveTo(mouseX, mouseY); ctx.lineTo(bx, by); ctx.stroke();
+
+  // Power dot
+  ctx.fillStyle = 'hsl(' + hue + ',88%,58%)';
+  ctx.beginPath(); ctx.arc(mouseX, mouseY, 5, 0, Math.PI * 2); ctx.fill();
+
+  ctx.restore();
+}
+
+// ═══════════════════════════════════════════════════════
+//  WIN / RESET
+// ═══════════════════════════════════════════════════════
+function checkWin() {
+  if (myScore >= WIN_SCORE) {
+    gameOver = true;
+    gameMsg.textContent = 'YOU WIN! 🏆  — press R to restart';
+  } else if (theirScore >= WIN_SCORE) {
+    gameOver = true;
+    gameMsg.textContent = 'OPPONENT WINS — press R to restart';
+  }
+}
+
+window.addEventListener('keydown', function(e) {
+  if (e.code === 'KeyR' && gameOver) {
+    send({ type: 'restart' });
+    resetGame();
+  }
+});
+
+function resetGame() {
+  myScore = 0; theirScore = 0;
+  updateScoreUI();
+  myPrevY = theirPrevY = null;
+  gameOver = false;
+  gameMsg.textContent = '';
+  buildWorld();
+}
+
+// ═══════════════════════════════════════════════════════
+//  COLOUR HELPERS
+// ═══════════════════════════════════════════════════════
+function hexToRgb(hex) {
+  return [parseInt(hex.slice(1,3),16), parseInt(hex.slice(3,5),16), parseInt(hex.slice(5,7),16)];
+}
+function lighten(hex, a) {
+  var c = hexToRgb(hex);
+  return 'rgb('+Math.min(255,c[0]+a)+','+Math.min(255,c[1]+a)+','+Math.min(255,c[2]+a)+')';
+}
+function darken(hex, a) {
+  var c = hexToRgb(hex);
+  return 'rgb('+Math.max(0,c[0]-a)+','+Math.max(0,c[1]-a)+','+Math.max(0,c[2]-a)+')';
+}
+</script>
+</body>
+</html>

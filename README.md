@@ -15,6 +15,7 @@ Hosted on **GitHub Pages** → `https://<user>.github.io/game/`
 | Game | Folder | Description |
 |---|---|---|
 | 🏓 Pong | [`pong/`](pong/) | Classic arcade Pong — solo (1 keyboard) or multiplayer P2P via WebRTC |
+| 🏀 Basketball Hoop | [`basketballHoop/`](basketballHoop/) | Shoot into the hoop — 2-player P2P via WebRTC, 2D physics with Matter.js |
 
 ## Tech
 
