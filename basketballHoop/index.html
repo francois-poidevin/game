@@ -263,6 +263,18 @@ var FRICTION    = 0.05;
 var WALL_T      = 60;   // thick walls so fast balls can't tunnel through
 var SEND_MS     = 33;   // ~30 fps network send
 
+var HOOP_FIRE_MS   = 500;  // how long the hoop "fires up" after a made shot
+var NET_COLS        = 7;    // net mesh columns (matches rim width segments)
+var NET_ROWS        = 5;    // net mesh rows (0 = pinned to rim)
+var NET_H            = 50;   // net hang height
+var NET_TAPER        = 0.55; // how much the net narrows towards the bottom (open, not closed)
+var NET_SPRING_K    = 0.12; // how strongly net points return to rest shape
+var NET_DAMPING     = 0.82; // velocity damping per frame (net "own physics")
+var NET_PUSH_PAD    = 3;    // extra push-out padding beyond ball radius
+var NET_CATCH_PAD    = 14;   // how far below the net's open bottom the ball must fall before it "returns"
+var RETURN_MS        = 750;  // duration of the ball's slide back to its start position
+var RETURN_ARC        = 60;   // how high the ball arcs up while being pushed back
+
 // ═══════════════════════════════════════════════════════
 //  DOM
 // ═══════════════════════════════════════════════════════
@@ -314,9 +326,27 @@ var mouseX = 0, mouseY = 0;
 var myPrevY    = null;
 var theirPrevY = null;
 
+// Ball scoring state machine: null -> 'falling' (through the net) -> 'returning' (sliding back)
+var myScoreState = null;
+
 var animId    = null;
 var lastSendTs = 0;
 var gameOver  = false;
+var frameNow  = 0;
+
+// Hoop "firing" glow effect
+var hoopFireUntil = 0;
+
+// Ball "return to start" animation after scoring (plays out after falling through the net).
+// Only the local player's own ball needs this — the opponent's ball position is network-driven,
+// so their own client runs this same animation locally and streams us the resulting positions.
+var myReturning = null; // { fromX, fromY, toX, toY, startTs, durMs }
+
+// Sparkles that fall from the hoop on a made shot
+var sparkles = [];
+
+// Net physics (mass-spring mesh, reacts to ball contact)
+var netPoints = null; // netPoints[row][col] = {x,y,vx,vy,restX,restY}
 
 // ═══════════════════════════════════════════════════════
 //  SCREEN HELPERS
@@ -538,6 +568,10 @@ function buildWorld() {
   dragging   = false;
   gameOver   = false;
   gameMsg.textContent = '';
+  sparkles   = [];
+  hoopFireUntil = 0;
+  myScoreState  = null;
+  myReturning   = null;
 
   runner = Matter.Runner.create();
   Matter.Runner.run(runner, engine);
@@ -564,6 +598,145 @@ function buildHoop() {
   });
 
   Matter.World.add(world, [rimLeft, rimRight, backboard]);
+
+  initNet();
+}
+
+// ═══════════════════════════════════════════════════════
+//  NET PHYSICS  (simple mass-spring mesh pinned to the rim)
+// ═══════════════════════════════════════════════════════
+function initNet() {
+  netPoints = [];
+  var lx = rimLeft.position.x, ly = rimLeft.position.y;
+  var rx = rimRight.position.x;
+
+  for (var row = 0; row <= NET_ROWS; row++) {
+    var rowT = row / NET_ROWS;
+    var rowArr = [];
+    for (var col = 0; col <= NET_COLS; col++) {
+      var t = col / NET_COLS;
+      // taper the mesh inwards only slightly — the bottom stays open so
+      // the ball can pass straight through, like a real basketball net
+      var spread  = 0.5 + (t - 0.5) * (1 - rowT * NET_TAPER);
+      var restX   = lx + (rx - lx) * spread;
+      // slight per-strand length variation for a frayed, less uniform bottom edge
+      var frayed  = row === NET_ROWS ? Math.sin(col * 2.4) * 4 : 0;
+      var restY   = ly + NET_H * Math.pow(rowT, 0.85) + frayed;
+      rowArr.push({
+        x: restX, y: restY, vx: 0, vy: 0,
+        restX: restX, restY: restY,
+        pinned: row === 0
+      });
+    }
+    netPoints.push(rowArr);
+  }
+}
+
+function updateNet() {
+  if (!netPoints) return;
+
+  for (var row = 1; row <= NET_ROWS; row++) {
+    for (var col = 0; col <= NET_COLS; col++) {
+      var p = netPoints[row][col];
+
+      // spring pulling the point back towards its resting shape
+      var ax = (p.restX - p.x) * NET_SPRING_K;
+      var ay = (p.restY - p.y) * NET_SPRING_K;
+
+      // structural coupling with neighbours so impacts ripple across the mesh
+      var offX = p.x - p.restX, offY = p.y - p.restY;
+      var nb;
+      if (row > 0)          { nb = netPoints[row - 1][col]; ax += ((nb.x - nb.restX) - offX) * 0.05; ay += ((nb.y - nb.restY) - offY) * 0.05; }
+      if (row < NET_ROWS)    { nb = netPoints[row + 1][col]; ax += ((nb.x - nb.restX) - offX) * 0.05; ay += ((nb.y - nb.restY) - offY) * 0.05; }
+      if (col > 0)          { nb = netPoints[row][col - 1]; ax += ((nb.x - nb.restX) - offX) * 0.05; ay += ((nb.y - nb.restY) - offY) * 0.05; }
+      if (col < NET_COLS)    { nb = netPoints[row][col + 1]; ax += ((nb.x - nb.restX) - offX) * 0.05; ay += ((nb.y - nb.restY) - offY) * 0.05; }
+
+      ay += 0.05; // slight sag for a bit of life even at rest
+
+      p.vx = (p.vx + ax) * NET_DAMPING;
+      p.vy = (p.vy + ay) * NET_DAMPING;
+      p.x += p.vx;
+      p.y += p.vy;
+    }
+  }
+
+  applyBallToNet(myBall);
+  applyBallToNet(theirBall);
+}
+
+function applyBallToNet(ball) {
+  if (!ball || !netPoints) return;
+  var bx = ball.position.x, by = ball.position.y;
+  var bvx = ball.velocity.x, bvy = ball.velocity.y;
+  var minDist = BALL_R + NET_PUSH_PAD;
+  var minDistSq = minDist * minDist;
+
+  for (var row = 1; row <= NET_ROWS; row++) {
+    for (var col = 0; col <= NET_COLS; col++) {
+      var p = netPoints[row][col];
+      var dx = p.x - bx, dy = p.y - by;
+      var distSq = dx * dx + dy * dy;
+      if (distSq < minDistSq && distSq > 0.0001) {
+        var dist = Math.sqrt(distSq);
+        var nx = dx / dist, ny = dy / dist;
+        var push = (minDist - dist);
+        p.x += nx * push;
+        p.y += ny * push;
+        p.vx += nx * push * 0.5 + bvx * 0.03;
+        p.vy += ny * push * 0.5 + bvy * 0.03;
+      }
+    }
+  }
+}
+
+// ═══════════════════════════════════════════════════════
+//  HOOP "FIRING" GLOW + SPARKLES  (triggered on a made shot)
+// ═══════════════════════════════════════════════════════
+function triggerHoopFire() {
+  hoopFireUntil = performance.now() + HOOP_FIRE_MS;
+  spawnSparkles();
+}
+
+function spawnSparkles() {
+  var n = 24;
+  for (var i = 0; i < n; i++) {
+    sparkles.push({
+      x: hoopCX + (Math.random() - 0.5) * (HOOP_HALF * 2),
+      y: hoopCY + Math.random() * 6,
+      vx: (Math.random() - 0.5) * 1.6,
+      vy: 0.4 + Math.random() * 1.6,
+      life: 0,
+      maxLife: 450 + Math.random() * 450,
+      size: 1.4 + Math.random() * 2.4,
+      hue: 32 + Math.random() * 38
+    });
+  }
+}
+
+function updateSparkles(dtMs) {
+  for (var i = sparkles.length - 1; i >= 0; i--) {
+    var s = sparkles[i];
+    s.vy  += 0.06;
+    s.x   += s.vx;
+    s.y   += s.vy;
+    s.life += dtMs;
+    if (s.life > s.maxLife || s.y > H + 20) sparkles.splice(i, 1);
+  }
+}
+
+function drawSparkles() {
+  for (var i = 0; i < sparkles.length; i++) {
+    var s = sparkles[i];
+    var t = s.life / s.maxLife;
+    var alpha = 1 - t;
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, alpha);
+    ctx.fillStyle = 'hsl(' + s.hue + ', 100%, ' + Math.round(60 + 20 * (1 - t)) + '%)';
+    ctx.beginPath();
+    ctx.arc(s.x, s.y, s.size * (1 - t * 0.4), 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
 }
 
 // ═══════════════════════════════════════════════════════
@@ -572,34 +745,92 @@ function buildHoop() {
 function checkScoring() {
   if (!myBall) return;
 
-  var mx = myBall.position.x;
-  var my = myBall.position.y;
-
-  // Ball must cross hoopCY downward and be within the gap (inner edges of rims)
   var gapL = hoopCX - HOOP_HALF + RIM_R;
   var gapR = hoopCX + HOOP_HALF - RIM_R;
 
-  if (myPrevY !== null && myPrevY < hoopCY && my >= hoopCY) {
-    if (mx > gapL && mx < gapR) {
-      myScore++;
-      updateScoreUI();
-      send({ type: 'score', s: myScore });
-      checkWin();
-      if (!gameOver) respawnMyBall();
+  if (myScoreState === 'falling') {
+    // Let the ball keep falling naturally (still a normal dynamic body, so it
+    // keeps brushing/pushing the net via applyBallToNet) until it has fully
+    // cleared the open bottom of the net, then hand it off to the return glide.
+    myPrevY = myBall.position.y;
+    if (myBall.position.y > hoopCY + NET_H + NET_CATCH_PAD) {
+      beginMyReturn();
     }
+  } else if (myScoreState === 'returning') {
+    // Position is driven entirely by updateMyReturn(); nothing to detect here.
+  } else {
+    var mx = myBall.position.x;
+    var my = myBall.position.y;
+
+    // Ball must cross hoopCY downward and be within the gap (inner edges of rims)
+    if (myPrevY !== null && myPrevY < hoopCY && my >= hoopCY) {
+      if (mx > gapL && mx < gapR) {
+        myScore++;
+        updateScoreUI();
+        send({ type: 'score', s: myScore });
+        triggerHoopFire();
+        checkWin();
+        // Don't yank the ball away instantly — let it visibly fall through
+        // the net (pushing it as it goes) before gliding back to start.
+        myScoreState = gameOver ? null : 'falling';
+      }
+    }
+    myPrevY = my;
   }
-  myPrevY = my;
+
+  // Their ball can also pass through this same hoop, on our local view
+  if (theirBall) {
+    var tx = theirBall.position.x, ty = theirBall.position.y;
+    if (theirPrevY !== null && theirPrevY < hoopCY && ty >= hoopCY) {
+      if (tx > gapL && tx < gapR) triggerHoopFire();
+    }
+    theirPrevY = ty;
+  }
 }
 
-function respawnMyBall() {
-  var x = role === 'host' ? W * 0.15 : W * 0.30;
-  Matter.Body.setPosition(myBall, { x: x, y: H * 0.55 });
+function beginMyReturn() {
+  myScoreState = 'returning';
+  Matter.Body.setStatic(myBall, true);
   Matter.Body.setVelocity(myBall, { x: 0, y: 0 });
   Matter.Body.setAngularVelocity(myBall, 0);
-  Matter.Body.setStatic(myBall, false);
-  ballFrozen = false;
-  dragging   = false;
-  myPrevY    = H * 0.55;
+
+  var startX = role === 'host' ? W * 0.15 : W * 0.30;
+  var startY = H * 0.55;
+
+  myReturning = {
+    fromX: myBall.position.x, fromY: myBall.position.y,
+    toX: startX,               toY: startY,
+    startTs: performance.now(), durMs: RETURN_MS
+  };
+}
+
+function updateMyReturn() {
+  if (myScoreState !== 'returning' || !myReturning) return;
+
+  var t = (performance.now() - myReturning.startTs) / myReturning.durMs;
+  if (t >= 1) {
+    Matter.Body.setPosition(myBall, { x: myReturning.toX, y: myReturning.toY });
+    Matter.Body.setVelocity(myBall, { x: 0, y: 0 });
+    Matter.Body.setAngularVelocity(myBall, 0);
+    Matter.Body.setStatic(myBall, false);
+    myReturning = null;
+    myScoreState = null;
+    ballFrozen = false;
+    dragging   = false;
+    myPrevY    = myBall.position.y;
+    return;
+  }
+
+  var e = easeInOutCubic(t);
+  var x = myReturning.fromX + (myReturning.toX - myReturning.fromX) * e;
+  var y = myReturning.fromY + (myReturning.toY - myReturning.fromY) * e;
+  y -= Math.sin(Math.PI * e) * RETURN_ARC; // little scoop arc on the way back
+  Matter.Body.setPosition(myBall, { x: x, y: y });
+  myPrevY = y;
+}
+
+function easeInOutCubic(t) {
+  return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
 }
 
 // ═══════════════════════════════════════════════════════
@@ -623,7 +854,7 @@ function cvt(e) {
 }
 
 function onDown(e) {
-  if (gameOver || !myBall) return;
+  if (gameOver || !myBall || myScoreState) return;
   var p = cvt(e);
   mouseX = p.x; mouseY = p.y;
   var bx = myBall.position.x, by = myBall.position.y;
@@ -674,10 +905,16 @@ function startLoop() {
 
 function loop() {
   animId = requestAnimationFrame(loop);
+  var now = performance.now();
+  var dtMs = frameNow ? (now - frameNow) : 16;
+  frameNow = now;
+
   checkScoring();
+  updateMyReturn();
+  updateNet();
+  updateSparkles(dtMs);
   draw();
 
-  var now = performance.now();
   if (now - lastSendTs > SEND_MS && myBall) {
     lastSendTs = now;
     send({ type: 'ball',
@@ -710,6 +947,7 @@ function draw() {
 
   drawHoop();
   drawNet();
+  drawSparkles();
   drawBall(theirBall, '#4fc3f7', false);
   drawBall(myBall,    '#e94560', true);
   if (dragging && ballFrozen && frozenPos) drawAim();
@@ -719,6 +957,9 @@ function drawHoop() {
   if (!rimLeft || !rimRight) return;
   var lx = rimLeft.position.x,  ly = rimLeft.position.y;
   var rx = rimRight.position.x;
+
+  var firing   = performance.now() < hoopFireUntil;
+  var fireLeft = firing ? (hoopFireUntil - performance.now()) / HOOP_FIRE_MS : 0;
 
   // Backboard
   ctx.fillStyle = '#c8c8c8';
@@ -732,42 +973,74 @@ function drawHoop() {
   ctx.lineWidth = 3;
   ctx.beginPath(); ctx.moveTo(rx + RIM_R + 2, ly); ctx.lineTo(rx, ly); ctx.stroke();
 
-  // Rim bar
-  ctx.strokeStyle = '#e07b00';
+  // Glow halo while "firing"
+  if (firing) {
+    ctx.save();
+    var glowR = RIM_R * 2.4 + Math.sin(performance.now() * 0.02) * 3;
+    var glow = ctx.createRadialGradient(lx + (rx - lx) / 2, ly, RIM_R, lx + (rx - lx) / 2, ly, HOOP_HALF + glowR);
+    glow.addColorStop(0, 'rgba(255,170,0,' + (0.55 * fireLeft) + ')');
+    glow.addColorStop(1, 'rgba(255,170,0,0)');
+    ctx.fillStyle = glow;
+    ctx.beginPath(); ctx.arc(lx + (rx - lx) / 2, ly, HOOP_HALF + glowR, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  }
+
+  // Rim bar (glows hot orange/yellow while firing)
+  ctx.strokeStyle = firing
+    ? 'hsl(' + (38 + 20 * Math.sin(performance.now() * 0.03)) + ', 100%, ' + (55 + 15 * fireLeft) + '%)'
+    : '#e07b00';
+  if (firing) {
+    ctx.shadowColor = 'rgba(255,180,40,0.9)';
+    ctx.shadowBlur  = 18 * fireLeft;
+  }
   ctx.lineWidth   = RIM_R * 2;
   ctx.lineCap     = 'round';
   ctx.beginPath(); ctx.moveTo(lx, ly); ctx.lineTo(rx, ly); ctx.stroke();
+  ctx.shadowBlur = 0;
 
   // Rim caps
-  ctx.fillStyle = '#e07b00';
+  ctx.fillStyle = firing ? '#ffcf5c' : '#e07b00';
   ctx.beginPath(); ctx.arc(lx, ly, RIM_R, 0, Math.PI * 2); ctx.fill();
   ctx.beginPath(); ctx.arc(rx, ly, RIM_R, 0, Math.PI * 2); ctx.fill();
 }
 
 function drawNet() {
-  if (!rimLeft || !rimRight) return;
-  var lx = rimLeft.position.x,  ly = rimLeft.position.y;
-  var rx = rimRight.position.x;
-  var netH = 50, segs = 6;
+  if (!rimLeft || !rimRight || !netPoints) return;
 
   ctx.strokeStyle = 'rgba(255,255,255,0.28)';
   ctx.lineWidth   = 1.5;
 
-  for (var i = 0; i <= segs; i++) {
-    var t    = i / segs;
-    var topX = lx + (rx - lx) * t;
-    var botX = lx + (rx - lx) * (0.5 + (t - 0.5) * 0.5);
+  // Vertical strands — left hanging loose at the bottom (open net, no closing seam)
+  for (var col = 0; col <= NET_COLS; col++) {
     ctx.beginPath();
-    ctx.moveTo(topX, ly);
-    ctx.quadraticCurveTo(topX, ly + netH * 0.6, botX, ly + netH);
+    for (var row = 0; row <= NET_ROWS; row++) {
+      var p = netPoints[row][col];
+      if (row === 0) ctx.moveTo(p.x, p.y);
+      else           ctx.lineTo(p.x, p.y);
+    }
     ctx.stroke();
   }
-  for (var row = 1; row <= 3; row++) {
-    var tr = row / 4;
-    var yr = ly + netH * tr;
-    var xl = lx + (rx - lx) * (0.5 - (1 - tr) * 0.46);
-    var xr = lx + (rx - lx) * (0.5 + (1 - tr) * 0.46);
-    ctx.beginPath(); ctx.moveTo(xl, yr); ctx.lineTo(xr, yr); ctx.stroke();
+
+  // Horizontal strands: skip the rim row (already drawn as the rim bar) AND
+  // skip the very last row, so the bottom of the net stays open instead of
+  // looking like a closed bag.
+  for (var row2 = 1; row2 < NET_ROWS; row2++) {
+    ctx.beginPath();
+    for (var col2 = 0; col2 <= NET_COLS; col2++) {
+      var p2 = netPoints[row2][col2];
+      if (col2 === 0) ctx.moveTo(p2.x, p2.y);
+      else            ctx.lineTo(p2.x, p2.y);
+    }
+    ctx.stroke();
+  }
+
+  // Frayed loop tips at the open bottom edge, for a realistic finished look
+  ctx.fillStyle = 'rgba(255,255,255,0.28)';
+  for (var col3 = 0; col3 <= NET_COLS; col3++) {
+    var tip = netPoints[NET_ROWS][col3];
+    ctx.beginPath();
+    ctx.arc(tip.x, tip.y, 1.6, 0, Math.PI * 2);
+    ctx.fill();
   }
 }
 
