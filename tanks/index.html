@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Tanks!</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<div id="title" class="screen">
+  <div class="panel">
+    <h1>TANKS!</h1>
+    <p class="sub">Battle your friends, online or on one keyboard.</p>
+    <input id="name" maxlength="12" placeholder="Your name" autocomplete="off">
+    <div class="row"><button class="primary" data-a="local">Local game</button></div>
+    <div class="row"><button class="primary" data-a="host">Host online game</button></div>
+    <div class="row">
+      <input id="code" maxlength="4" placeholder="CODE" autocomplete="off" autocapitalize="characters">
+      <button class="primary" data-a="join">Join</button>
+    </div>
+    <p class="help">
+      <b>Player 1:</b> W A S D + Space / left click (fire), E / right click (smoke) &nbsp; <b>Player 2:</b> Arrows + Enter, Right Shift (smoke)<br>
+      Hold fire to charge the shot, release to launch. Grab bonuses on the map: heal, a one-shot NUKE, or a SMOKE grenade. Last tank standing wins the round; first to 5 wins the game.
+    </p>
+    <p id="titleMsg" class="err"></p>
+  </div>
+</div>
+
+<div id="setup" class="screen hidden"></div>
+
+<div id="hud" class="hidden">
+  <div id="score"></div>
+  <div id="inv"></div>
+  <div id="msg"></div>
+  <button id="quit" title="Leave game">&#10005;</button>
+</div>
+<button id="mute" title="Mute (M)">&#128266;</button>
+
+<div id="touch" class="hidden">
+  <div id="stick"><div id="knob"></div></div>
+  <div id="smokeBtn">SMOKE</div>
+  <div id="fire">FIRE</div>
+</div>
+<div id="flash"></div>
+<div id="toast"></div>
+
+<script src="vendor/peerjs.min.js"></script>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

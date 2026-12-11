@@ -16,10 +16,11 @@ Hosted on **GitHub Pages** → `https://<user>.github.io/game/`
 |---|---|---|
 | 🏓 Pong | [`pong/`](pong/) | Classic arcade Pong — solo (1 keyboard) or multiplayer P2P via WebRTC |
 | 🏀 Basketball Hoop | [`basketballHoop/`](basketballHoop/) | Shoot into the hoop — 2-player P2P via WebRTC, 2D physics with Matter.js |
+| 🪖 Tanks | [`tanks/`](tanks/) | 3D tank battle for up to 4 — local, vs AI, or P2P via WebRTC, with bonuses (heal, nuke, smoke) |
 
 ## Tech
 
-- Vanilla JS + Canvas 2D — no framework
+- Vanilla JS + Canvas 2D — no framework (Tanks uses [Three.js](https://threejs.org) for 3D)
 - WebRTC (via [PeerJS](https://peerjs.com)) for serverless P2P multiplayer
 - Static hosting on GitHub Pages
 
