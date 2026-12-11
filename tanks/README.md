@@ -45,3 +45,7 @@ The host's browser runs the whole simulation and streams snapshots (20 Hz) to th
 | `js/audio.js` | Procedural sound and music |
 | `js/main.js` | UI, input, game loop |
 | `vendor/` | Three.js and PeerJS |
+
+## License
+
+Apache License 2.0 — see [`LICENSE`](LICENSE). Bundled third-party libraries in `vendor/` (Three.js, PeerJS) keep their own MIT licenses.
