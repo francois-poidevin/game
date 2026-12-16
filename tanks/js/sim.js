@@ -1,4 +1,5 @@
-export const HALF = 40;
+import { getLayout } from './levels.js';
+
 export const G = 9.8;
 export const ROUNDS_TO_WIN = 5;
 export const START_DELAY = 3;
@@ -13,41 +14,22 @@ export const NUKE_PUSH = 34;
 export const SMOKE_R = 6.5;
 export const SMOKE_TIME = 14;
 export const HEAL_AMOUNT = 50;
-export const PICKUP_KINDS = ['heal', 'nuke', 'smoke'];
+export const PICKUP_KINDS = ['heal', 'nuke', 'smoke', 'speed', 'freezemine', 'bombmine'];
+export const BOOST_TIME = 6;
+export const BOOST_MULT = 1.6;
+export const FREEZE_TIME = 2;
+export const MINE_R = 0.9;
+export const MINE_ARM = 1;
+export const MINE_FUSE = 5;
+export const MINE_DMG = 100;
 const MAX_PICKUPS = 4;
+export const RESPAWN_TIME = 2;
+export const RESPAWN_SHIELD = 2;
 
 export const TYPES = [
   { id: 'standard', name: 'Standard', desc: 'Balanced all-rounder.', speed: 12, turn: 3.1, hp: 100, dmg: 100, minF: 15, maxF: 30, charge: 0.75, reload: 0.8, r: 1.8 },
   { id: 'scout', name: 'Scout', desc: 'Fast and nimble, but fragile.', speed: 16, turn: 3.8, hp: 70, dmg: 70, minF: 15, maxF: 32, charge: 0.6, reload: 0.6, r: 1.5 },
   { id: 'heavy', name: 'Heavy', desc: 'Slow armoured bruiser.', speed: 6, turn: 1.5, hp: 170, dmg: 130, minF: 14, maxF: 28, charge: 0.95, reload: 1.3, r: 2.1 },
-];
-
-export const SPAWNS = [
-  { x: -34, z: -34, a: Math.atan2(1, 1) },
-  { x: 34, z: 34, a: Math.atan2(-1, -1) },
-  { x: -34, z: 34, a: Math.atan2(1, -1) },
-  { x: 34, z: -34, a: Math.atan2(-1, 1) },
-];
-
-const B = (v, x, z, w, d, h) => ({ k: 'box', v, x, z, w, d, h });
-const C = (v, x, z, r, h) => ({ k: 'cyl', v, x, z, r, h });
-export const OBSTACLES = [
-  B('building', 0, 0, 12, 10, 6),
-  B('building', -26, 12, 7, 6, 4.5), B('building', 26, -12, 7, 6, 4.5),
-  B('building', -12, -27, 6, 7, 4.5), B('building', 12, 27, 6, 7, 4.5),
-  B('container', -17, -6, 9, 3, 3.8), B('container', 17, 6, 9, 3, 3.8),
-  B('container', 6, -16, 3, 9, 3.8), B('container', -6, 16, 3, 9, 3.8),
-  B('container', -35, 22, 3, 9, 3.8), B('container', 35, -22, 3, 9, 3.8),
-  B('crates', -2, -11, 3.2, 3.2, 3.6), B('crates', 2, 11, 3.2, 3.2, 3.6),
-  B('crates', -24, 2, 3.2, 3.2, 3.6), B('crates', 24, -2, 3.2, 3.2, 3.6),
-  B('crates', 0, -27, 3.2, 3.2, 3.6), B('crates', 0, 27, 3.2, 3.2, 3.6),
-  C('watertank', -30, -6, 2.4, 7), C('watertank', 30, 6, 2.4, 7),
-  C('watertank', 8, -32, 2.4, 7), C('watertank', -8, 32, 2.4, 7),
-  C('watertank', -14, 22, 2.4, 7), C('watertank', 14, -22, 2.4, 7),
-  C('rock', -23, -25, 2.8, 5), C('rock', 23, 25, 2.8, 5), C('rock', 25, -24, 2.8, 5), C('rock', -25, 24, 2.8, 5),
-  C('rock', -34, -16, 3, 5.5), C('rock', 34, 16, 3, 5.5), C('rock', 18, -34, 3, 5.5), C('rock', -18, 34, 3, 5.5),
-  C('rock', -14, -17, 2.2, 4.5), C('rock', 14, 17, 2.2, 4.5), C('rock', 15, -13, 2, 4.2), C('rock', -15, 13, 2, 4.2),
-  C('tree', -35, 8, 1.2, 4), C('tree', 35, -8, 1.2, 4), C('tree', -4, -35, 1.2, 4), C('tree', 4, 35, 1.2, 4),
 ];
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -104,23 +86,28 @@ function insideObstacle(o, x, y, z) {
 }
 
 export class Game {
-  constructor(slots) {
+  constructor(slots, opts = {}) {
+    const L = getLayout(opts.theme | 0, opts.size == null ? 1 : opts.size | 0);
+    this.half = L.half; this.obs = L.obstacles; this.spawns = L.spawns;
+    this.limit = opts.timer | 0;
+    this.matchOver = false;
     this.tanks = [];
     slots.forEach((s, i) => {
       if (s.kind === 'off' || s.kind === 'open') return;
       const type = TYPES[s.type] || TYPES[0];
       this.tanks.push({
         i, type, ai: s.kind === 'ai', x: 0, z: 0, a: 0, kx: 0, kz: 0, hp: type.hp, alive: true, r: type.r,
-        input: { v: 0, h: 0, f: 0, s: 0 }, ch: 0, cd: 0, nuke: 0, smoke: 0, fired: false, wasF: false, wasS: false, wins: 0, moving: 0,
+        input: { v: 0, h: 0, f: 0, s: 0 }, ch: 0, cd: 0, nuke: 0, smoke: 0, mine: 0, boost: 0, frozen: 0, kills: 0, deaths: 0, respawn: 0, invuln: 0, fired: false, wasF: false, wasS: false, wasM: false, wins: 0, moving: 0,
         brain: { t: Math.random(), cool: 1 + Math.random(), stuck: 0, escape: 0, esc: 0, lx: 0, lz: 0, detour: 0, detourT: 0, err: (Math.random() - 0.5) * 0.08, ferr: (Math.random() - 0.5) * 0.08, want: 0, aiming: false },
       });
     });
     this.shells = [];
     this.pickups = [];
     this.smokes = [];
+    this.mines = [];
     this.pickupTimer = 5;
     this.roundTime = 0;
-    this.sinceNuke = 0;
+    this.nukeSpawned = false;
     this.events = [];
     this.nextId = 1;
     this.round = 0;
@@ -139,12 +126,14 @@ export class Game {
     this.shells = [];
     this.pickups = [];
     this.smokes = [];
+    this.mines = [];
+    this.nukeSpawned = false; this.nukeReset = 60;
     this.pickupTimer = 5 + Math.random() * 3;
     this.roundWinner = -1;
     this.tanks.forEach(t => {
-      const sp = SPAWNS[t.i];
+      const sp = this.spawns[t.i];
       t.x = sp.x; t.z = sp.z; t.a = sp.a; t.kx = t.kz = 0; t.hp = t.type.hp; t.alive = true;
-      t.ch = 0; t.cd = 0; t.nuke = 0; t.smoke = 0; t.fired = false; t.wasF = false; t.wasS = false; t.moving = 0; t.input = { v: 0, h: 0, f: 0, s: 0 };
+      t.ch = 0; t.cd = 0; t.nuke = 0; t.smoke = 0; t.mine = 0; t.boost = 0; t.frozen = 0; t.respawn = 0; t.invuln = 0; t.fired = false; t.wasF = false; t.wasS = false; t.wasM = false; t.moving = 0; t.input = { v: 0, h: 0, f: 0, s: 0 };
       t.brain.cool = 1.5 + Math.random();
     });
     this.phase = 'starting';
@@ -155,19 +144,29 @@ export class Game {
   update(dt) {
     if (this.finished) return;
     if (this.phase !== 'starting') {
-      for (const t of this.tanks) if (t.alive) this.updateTank(t, dt);
+      for (const t of this.tanks) {
+        if (t.alive) this.updateTank(t, dt);
+        else if (this.limit && this.phase === 'playing') this.updateRespawn(t, dt);
+      }
       this.updateShells(dt);
+      this.updateMines(dt);
       for (let i = this.smokes.length - 1; i >= 0; i--) { this.smokes[i].life -= dt; if (this.smokes[i].life <= 0) this.smokes.splice(i, 1); }
       if (this.phase === 'playing') {
         this.roundTime += dt;
         this.pickupTimer -= dt;
+        if (this.limit && this.roundTime >= this.nukeReset) { this.nukeSpawned = false; this.nukeReset += 60; }
         if (this.pickupTimer <= 0) { this.pickupTimer = 7 + Math.random() * 5; this.spawnPickup(); }
         for (let i = this.pickups.length - 1; i >= 0; i--) { this.pickups[i].life -= dt; if (this.pickups[i].life <= 0) this.pickups.splice(i, 1); }
       }
     }
     this.timer -= dt;
     if (this.phase === 'starting' && this.timer <= 0) this.phase = 'playing';
-    else if (this.phase === 'playing') {
+    else if (this.phase === 'playing' && this.limit) {
+      if (this.roundTime >= this.limit) {
+        this.phase = 'ending'; this.matchOver = true;
+        for (const t of this.tanks) { t.input = { v: 0, h: 0, f: 0, s: 0, m: 0 }; t.ch = 0; }
+      }
+    } else if (this.phase === 'playing') {
       const alive = this.tanks.filter(t => t.alive);
       if (alive.length <= 1) {
         const w = alive[0];
@@ -177,25 +176,28 @@ export class Game {
         this.timer = this.gameWinner >= 0 ? END_DELAY + 3 : END_DELAY;
         for (const t of this.tanks) { t.input = { v: 0, h: 0, f: 0, s: 0 }; t.ch = 0; }
       }
-    } else if (this.phase === 'ending' && this.timer <= 0) {
+    } else if (this.phase === 'ending' && this.timer <= 0 && !this.limit) {
       if (this.gameWinner >= 0) this.finished = true; else this.startRound();
     }
   }
 
   updateTank(t, dt) {
     if (t.ai && this.phase === 'playing') this.think(t, dt);
-    const inp = this.phase === 'playing' ? t.input : { v: 0, h: 0, f: 0, s: 0 };
-    const v = clamp(inp.v, -1, 1), h = clamp(inp.h, -1, 1);
+    t.invuln = Math.max(0, t.invuln - dt);
+    t.boost = Math.max(0, t.boost - dt); t.frozen = Math.max(0, t.frozen - dt);
+    if (t.frozen > 0) t.ch = 0;
+    const inp = this.phase === 'playing' && t.frozen <= 0 ? t.input : { v: 0, h: 0, f: 0, s: 0, m: 0 };
+    const v = clamp(inp.v, -1, 1), h = clamp(inp.h, -1, 1), spd = t.type.speed * (t.boost > 0 ? BOOST_MULT : 1);
     t.a = wrap(t.a - h * t.type.turn * dt);
-    t.x += (Math.sin(t.a) * v * t.type.speed + t.kx) * dt;
-    t.z += (Math.cos(t.a) * v * t.type.speed + t.kz) * dt;
+    t.x += (Math.sin(t.a) * v * spd + t.kx) * dt;
+    t.z += (Math.cos(t.a) * v * spd + t.kz) * dt;
     const decay = Math.exp(-dt * 4);
     t.kx *= decay; t.kz *= decay;
     t.moving = Math.abs(v) > 0.05 || Math.abs(h) > 0.05 ? 1 : 0;
 
-    t.x = clamp(t.x, -HALF + t.r, HALF - t.r);
-    t.z = clamp(t.z, -HALF + t.r, HALF - t.r);
-    for (const o of OBSTACLES) { if (o.k === 'box') pushOutBox(t, o); else pushOutCircle(t, o.x, o.z, o.r); }
+    t.x = clamp(t.x, -this.half + t.r, this.half - t.r);
+    t.z = clamp(t.z, -this.half + t.r, this.half - t.r);
+    for (const o of this.obs) { if (o.k === 'box') pushOutBox(t, o); else pushOutCircle(t, o.x, o.z, o.r); }
     for (const q of this.tanks) {
       if (q === t || !q.alive) continue;
       const dx = t.x - q.x, dz = t.z - q.z, d = Math.hypot(dx, dz), min = t.r + q.r;
@@ -210,6 +212,8 @@ export class Game {
       this.collect(t);
       if (inp.s && !t.wasS && t.smoke) this.dropSmoke(t);
       t.wasS = !!inp.s;
+      if (inp.m && !t.wasM && t.mine) this.dropMine(t);
+      t.wasM = !!inp.m;
       t.cd = Math.max(0, t.cd - dt);
       if (inp.f && !t.wasF) { t.fired = false; t.ch = 0; }
       if (inp.f && !t.fired && t.cd <= 0) {
@@ -221,23 +225,34 @@ export class Game {
     }
   }
 
+  updateRespawn(t, dt) {
+    t.respawn -= dt;
+    if (t.respawn > 0) return;
+    let best = this.spawns[t.i], bd = -1;
+    for (const sp of this.spawns) {
+      let d = 1e9;
+      for (const q of this.tanks) if (q !== t && q.alive) d = Math.min(d, Math.hypot(q.x - sp.x, q.z - sp.z));
+      if (d > bd) { bd = d; best = sp; }
+    }
+    t.x = best.x; t.z = best.z; t.a = best.a; t.kx = t.kz = 0; t.hp = t.type.hp; t.alive = true;
+    t.ch = 0; t.cd = 0; t.nuke = t.smoke = t.mine = t.boost = t.frozen = 0; t.fired = false; t.wasF = t.wasS = t.wasM = false;
+    t.input = { v: 0, h: 0, f: 0, s: 0, m: 0 }; t.invuln = RESPAWN_SHIELD;
+    this.events.push(['s', t.x, 1, t.z, t.i]);
+  }
+
   spawnPickup() {
     if (this.pickups.length >= MAX_PICKUPS) return;
     const onMap = k => this.pickups.some(p => p.k === k);
-    let kind;
-    if (this.sinceNuke >= 2 && !onMap(1)) kind = 1;
-    else {
-      const w = [0, 1, 2].map(k => (k === 1 ? 1.2 : 1) * (onMap(k) ? 1 : 3));
-      let r = Math.random() * (w[0] + w[1] + w[2]);
-      kind = r < w[0] ? 0 : r < w[0] + w[1] ? 1 : 2;
-    }
+    const w = PICKUP_KINDS.map((_, k) => (k === 1 && this.nukeSpawned ? 0 : onMap(k) ? 1 : 3));
+    let r = Math.random() * w.reduce((a, b) => a + b, 0), kind = 0;
+    while (kind < w.length - 1 && r >= w[kind]) r -= w[kind++];
     for (let n = 0; n < 40; n++) {
-      const x = (Math.random() * 2 - 1) * (HALF - 5), z = (Math.random() * 2 - 1) * (HALF - 5);
-      if (OBSTACLES.some(o => clearance(o, x, z) < 2.8)) continue;
+      const x = (Math.random() * 2 - 1) * (this.half - 5), z = (Math.random() * 2 - 1) * (this.half - 5);
+      if (this.obs.some(o => clearance(o, x, z) < 2.8)) continue;
       if (this.pickups.some(p => Math.hypot(p.x - x, p.z - z) < 10)) continue;
       if (this.tanks.some(q => q.alive && Math.hypot(q.x - x, q.z - z) < 7)) continue;
       this.pickups.push({ id: this.nextId++, k: kind, x, z, life: 35 });
-      this.sinceNuke = kind === 1 ? 0 : this.sinceNuke + 1;
+      if (kind === 1) this.nukeSpawned = true;
       return;
     }
   }
@@ -248,7 +263,9 @@ export class Game {
       if (Math.hypot(p.x - t.x, p.z - t.z) > t.r + 1.4) continue;
       if (p.k === 0) { if (t.hp >= t.type.hp) continue; t.hp = Math.min(t.type.hp, t.hp + HEAL_AMOUNT); }
       else if (p.k === 1) { if (t.nuke) continue; t.nuke = 1; }
-      else { if (t.smoke) continue; t.smoke = 1; }
+      else if (p.k === 2) { if (t.smoke) continue; t.smoke = 1; }
+      else if (p.k === 3) t.boost = BOOST_TIME;
+      else { if (t.mine) continue; t.mine = p.k - 3; }
       this.pickups.splice(i, 1);
       this.events.push(['p', p.x, p.z, p.k, t.i]);
     }
@@ -258,6 +275,38 @@ export class Game {
     t.smoke = 0;
     this.smokes.push({ id: this.nextId++, x: t.x, z: t.z, life: SMOKE_TIME });
     this.events.push(['g', t.x, t.z, t.i]);
+  }
+
+  dropMine(t) {
+    const k = t.mine, d = t.r + 1;
+    let x = clamp(t.x - Math.sin(t.a) * d, -this.half + 1, this.half - 1), z = clamp(t.z - Math.cos(t.a) * d, -this.half + 1, this.half - 1);
+    if (this.obs.some(o => clearance(o, x, z) < MINE_R)) { x = t.x; z = t.z; }
+    t.mine = 0;
+    this.mines.push({ id: this.nextId++, k, x, z, owner: t.i, age: 0 });
+    this.events.push(['w', x, 0.3, z, k]);
+  }
+
+  updateMines(dt) {
+    for (let i = this.mines.length - 1; i >= 0; i--) {
+      const m = this.mines[i];
+      m.age += dt;
+      let victim = null, blow = m.k === 2 && m.age >= MINE_FUSE;
+      if (m.age >= MINE_ARM) {
+        for (const t of this.tanks) {
+          if (!t.alive || (m.k === 1 && t.i === m.owner)) continue;
+          if (Math.hypot(t.x - m.x, t.z - m.z) < t.r + MINE_R) { victim = t; break; }
+        }
+      }
+      if (!victim && !blow) continue;
+      this.mines.splice(i, 1);
+      if (m.k === 1) {
+        victim.frozen = FREEZE_TIME; victim.ch = 0;
+        this.events.push(['z', victim.x, 1, victim.z, victim.i]);
+      } else {
+        this.events.push(['x', m.x, 0.3, m.z]);
+        this.explode({ x: m.x, y: 0.3, z: m.z, nuke: 0, dmg: MINE_DMG, owner: m.owner });
+      }
+    }
   }
 
   inSmoke(x, z) { return this.smokes.some(s => Math.hypot(s.x - x, s.z - z) < SMOKE_R - 1); }
@@ -285,11 +334,11 @@ export class Game {
         s.x += s.vx * h; s.y += s.vy * h; s.z += s.vz * h; s.vy -= G * h;
         s.life -= h;
         if (s.y <= 0) { s.y = 0; hit = true; }
-        else if (Math.abs(s.x) > HALF && s.y < 2.2) { s.x = clamp(s.x, -HALF, HALF); hit = true; }
-        else if (Math.abs(s.z) > HALF && s.y < 2.2) { s.z = clamp(s.z, -HALF, HALF); hit = true; }
+        else if (Math.abs(s.x) > this.half && s.y < 2.2) { s.x = clamp(s.x, -this.half, this.half); hit = true; }
+        else if (Math.abs(s.z) > this.half && s.y < 2.2) { s.z = clamp(s.z, -this.half, this.half); hit = true; }
         else if (s.life <= 0) hit = true;
         else {
-          for (const o of OBSTACLES) if (insideObstacle(o, s.x, s.y, s.z)) { hit = true; break; }
+          for (const o of this.obs) if (insideObstacle(o, s.x, s.y, s.z)) { hit = true; break; }
           if (!hit) for (const t of this.tanks) {
             if (t.alive && s.y < 2.4 && Math.hypot(t.x - s.x, t.z - s.z) < t.r) { hit = true; break; }
           }
@@ -303,7 +352,7 @@ export class Game {
     const R = s.nuke ? NUKE_RADIUS : EXPLOSION_RADIUS, push = s.nuke ? NUKE_PUSH : EXPLOSION_PUSH;
     this.events.push([s.nuke ? 'n' : 'e', s.x, s.y, s.z]);
     for (const t of this.tanks) {
-      if (!t.alive) continue;
+      if (!t.alive || t.invuln > 0) continue;
       const dx = t.x - s.x, dz = t.z - s.z, d = Math.hypot(dx, dz);
       if (d > R) continue;
       const rel = (R - d) / R;
@@ -311,7 +360,9 @@ export class Game {
       t.kx += nx * rel * push; t.kz += nz * rel * push;
       t.hp -= rel * s.dmg;
       if (t.hp <= 0) {
-        t.hp = 0; t.alive = false; t.ch = 0;
+        t.hp = 0; t.alive = false; t.ch = 0; t.deaths++; t.respawn = RESPAWN_TIME;
+        const killer = s.owner == null || s.owner === t.i ? null : this.tankBySlot(s.owner);
+        if (killer) killer.kills++;
         this.events.push(['d', t.x, 1, t.z, t.i]);
       }
     }
@@ -320,7 +371,7 @@ export class Game {
   think(t, dt) {
     const b = t.brain, inp = t.input;
     let target = null, best = 1e9;
-    inp.s = 0;
+    inp.s = 0; inp.m = 0;
     for (const q of this.tanks) {
       if (q === t || !q.alive) continue;
       const d = Math.hypot(q.x - t.x, q.z - t.z);
@@ -329,6 +380,7 @@ export class Game {
     }
     if (!target) { inp.v = inp.f = 0; inp.h = 0; if (t.hp < t.type.hp * 0.5 && t.smoke) inp.s = 1; return; }
     if (t.smoke && t.hp < t.type.hp * 0.45 && best < 24) inp.s = 1;
+    if (t.mine && best < 14 && b.esc <= 0) inp.m = 1;
 
     b.t -= dt; b.cool -= dt;
     if (b.t <= 0) { b.t = 0.7 + Math.random() * 0.6; b.err = (Math.random() - 0.5) * 0.08; }
@@ -345,7 +397,7 @@ export class Game {
     let grab = null, gd = 1e9;
     for (const p of this.pickups) {
       const d = Math.hypot(p.x - t.x, p.z - t.z);
-      const useful = p.k === 0 ? t.hp < t.type.hp * 0.75 : p.k === 1 ? !t.nuke : !t.smoke;
+      const useful = p.k === 0 ? t.hp < t.type.hp * 0.75 : p.k === 1 ? !t.nuke : p.k === 2 ? !t.smoke : p.k === 3 ? t.boost <= 0 : !t.mine;
       if (useful && d < (p.k === 0 ? 45 : 22) && d < gd) { gd = d; grab = p; }
     }
     if (grab && !b.aiming) {
@@ -390,19 +442,20 @@ export class Game {
     const h = 0.03;
     for (let i = 0; i < 300; i++) {
       x += dx * f * h; z += dz * f * h; y += vy * h; vy -= G * h;
-      if (y <= 0 || Math.abs(x) > HALF || Math.abs(z) > HALF) break;
-      if (OBSTACLES.some(o => insideObstacle(o, x, y, z))) break;
+      if (y <= 0 || Math.abs(x) > this.half || Math.abs(z) > this.half) break;
+      if (this.obs.some(o => insideObstacle(o, x, y, z))) break;
     }
     return { x, z };
   }
 
   viewState() {
     return {
-      ph: this.phase, tm: this.timer, r: this.round, rw: this.roundWinner, gw: this.gameWinner,
-      t: this.tanks.map(t => [t.i, t.x, t.z, t.a, t.hp, t.alive ? 1 : 0, t.ch, t.moving, t.wins, t.type.hp, t.cd / t.type.reload, t.nuke, t.smoke]),
+      ph: this.phase, tm: this.timer, tl: this.limit ? Math.max(0, this.limit - this.roundTime) : -1, mo: this.matchOver ? 1 : 0, r: this.round, rw: this.roundWinner, gw: this.gameWinner,
+      t: this.tanks.map(t => [t.i, t.x, t.z, t.a, t.hp, t.alive ? 1 : 0, t.ch, t.moving, t.wins, t.type.hp, t.cd / t.type.reload, t.nuke, t.smoke, t.mine, t.boost, t.frozen, t.kills, t.deaths, t.invuln]),
       s: this.shells.map(s => [s.id, s.x, s.y, s.z, s.vx, s.vy, s.vz, s.nuke ? 1 : 0]),
       u: this.pickups.map(p => [p.id, p.k, p.x, p.z]),
       k: this.smokes.map(m => [m.id, m.x, m.z, m.life]),
+      m: this.mines.map(m => [m.id, m.k, m.x, m.z, m.k === 2 ? Math.max(0, MINE_FUSE - m.age) : -1, m.age >= MINE_ARM ? 1 : 0]),
     };
   }
 

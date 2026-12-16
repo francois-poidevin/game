@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <title>Tanks!</title>
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=8">
 </head>
 <body>
 <canvas id="c"></canvas>
@@ -21,8 +21,8 @@
       <button class="primary" data-a="join">Join</button>
     </div>
     <p class="help">
-      <b>Player 1:</b> W A S D + Space / left click (fire), E / right click (smoke) &nbsp; <b>Player 2:</b> Arrows + Enter, Right Shift (smoke)<br>
-      Hold fire to charge the shot, release to launch. Grab bonuses on the map: heal, a one-shot NUKE, or a SMOKE grenade. Last tank standing wins the round; first to 5 wins the game.
+      <b>Player 1:</b> W A S D + Space / left click (fire), E / right click (smoke), Q (mine) &nbsp; <b>Player 2:</b> Arrows + Enter, Right Shift (smoke), Right Ctrl or . (mine)<br>
+      Hold fire to charge the shot, release to launch. Grab bonuses on the map: heal, a one-shot NUKE, a SMOKE grenade, a SPEED boost, a blue FREEZE mine or a red BOMB mine. Last tank standing wins the round; first to 5 wins the game.
     </p>
     <p id="titleMsg" class="err"></p>
   </div>
@@ -32,6 +32,7 @@
 
 <div id="hud" class="hidden">
   <div id="score"></div>
+  <div id="clock"></div>
   <div id="inv"></div>
   <div id="msg"></div>
   <button id="quit" title="Leave game">&#10005;</button>
@@ -40,13 +41,16 @@
 
 <div id="touch" class="hidden">
   <div id="stick"><div id="knob"></div></div>
+  <div id="mineBtn">MINE</div>
   <div id="smokeBtn">SMOKE</div>
   <div id="fire">FIRE</div>
 </div>
+<div id="podium" class="screen hidden"></div>
 <div id="flash"></div>
 <div id="toast"></div>
 
+<script type="importmap">{"imports":{"./js/sim.js":"./js/sim.js?v=8","./js/view.js":"./js/view.js?v=8","./js/levels.js":"./js/levels.js?v=8","./js/audio.js":"./js/audio.js?v=8","./js/net.js":"./js/net.js?v=8"}}</script>
 <script src="vendor/peerjs.min.js"></script>
-<script type="module" src="js/main.js"></script>
+<script type="module" src="js/main.js?v=8"></script>
 </body>
 </html>

@@ -1,5 +1,6 @@
 import { View, COLORS, THEMES } from './view.js';
 import { Game, TYPES, ROUNDS_TO_WIN, G } from './sim.js';
+import { SIZES } from './levels.js';
 import * as audio from './audio.js';
 import { hostRoom, joinRoom } from './net.js';
 
@@ -10,9 +11,10 @@ const wrap = a => { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a
 const STEP = 1 / 60;
 const touch = matchMedia('(pointer:coarse)').matches;
 
+const TIMERS = [[0, '5 rounds'], [30, 'Timed 30 sec'], [60, 'Timed 1 min'], [180, 'Timed 3 min']];
 const view = new View($('c'));
 const S = {
-  screen: 'title', mode: 'local', slots: [], theme: 0, room: null, joined: null, code: '', you: 0,
+  screen: 'title', mode: 'local', slots: [], theme: 0, size: 1, timer: 0, room: null, joined: null, code: '', you: 0,
   game: null, cstate: null, netEvents: [], lastTheme: -1, name: localStorage.tanksName || '',
 };
 $('name').value = S.name;
@@ -34,6 +36,7 @@ function show(name) {
   $('title').classList.toggle('hidden', name !== 'title');
   $('setup').classList.toggle('hidden', name !== 'setup');
   $('hud').classList.toggle('hidden', name !== 'game');
+  if (name !== 'game') $('podium').classList.add('hidden');
   $('touch').classList.toggle('hidden', !(touch && name === 'game'));
   view.mode = name === 'game' ? 'game' : 'showcase';
 }
@@ -99,7 +102,7 @@ const slotOfPeer = id => S.slots.findIndex(s => s.peer === id);
 function pubSlots() { return S.slots.map(s => ({ kind: s.kind, type: s.type, name: s.name || '' })); }
 function broadcastLobby() {
   if (!S.room) return;
-  S.slots.forEach((s, i) => { if (s.kind === 'remote') S.room.send(s.peer, { t: 'lobby', slots: pubSlots(), theme: S.theme, you: i, code: S.code }); });
+  S.slots.forEach((s, i) => { if (s.kind === 'remote') S.room.send(s.peer, { t: 'lobby', slots: pubSlots(), theme: S.theme, size: S.size, timer: S.timer, you: i, code: S.code }); });
 }
 function hostMsg(id, m) {
   if (!m || typeof m !== 'object') return;
@@ -114,7 +117,7 @@ function hostMsg(id, m) {
   } else if (m.t === 'in') {
     const i = slotOfPeer(id); if (i < 0 || !S.game) return;
     const t = S.game.tankBySlot(i); if (!t || t.ai) return;
-    t.input = { v: clamp(+m.v || 0, -1, 1), h: clamp(+m.h || 0, -1, 1), f: m.f ? 1 : 0, s: m.s ? 1 : 0 };
+    t.input = { v: clamp(+m.v || 0, -1, 1), h: clamp(+m.h || 0, -1, 1), f: m.f ? 1 : 0, s: m.s ? 1 : 0, m: m.m ? 1 : 0 };
   }
 }
 function peerLeft(id) {
@@ -128,10 +131,10 @@ function peerLeft(id) {
 function clientMsg(m) {
   if (!m || typeof m !== 'object') return;
   if (m.t === 'lobby') {
-    S.slots = m.slots; S.theme = m.theme; S.you = m.you; S.code = m.code;
+    S.slots = m.slots; S.theme = m.theme; S.size = m.size; S.timer = m.timer; S.you = m.you; S.code = m.code;
     if (S.screen !== 'setup') showSetup(); else refreshSetup();
   } else if (m.t === 'start') {
-    S.slots = m.slots; S.theme = m.theme; S.you = m.you; S.cstate = null; S.cat = 0;
+    S.slots = m.slots; S.theme = m.theme; S.size = m.size; S.timer = m.timer; S.you = m.you; S.cstate = null; S.cat = 0;
     startView();
   } else if (m.t === 'snap') {
     S.cstate = { ...m.st, at: performance.now() };
@@ -175,7 +178,9 @@ function renderSetup() {
   $('setup').innerHTML = `<div class="panel">
     <h2>${S.mode === 'local' ? 'PLAYER SELECTION' : 'LOBBY'}</h2>
     ${S.mode !== 'local' ? `<div class="room">Room code<b>${S.code}</b>${host ? '<button data-a="copy">Copy invite link</button>' : ''}</div>` : ''}
-    <div class="themes">Level: ${host ? THEMES.map((t, i) => `<button data-a="theme" data-i="${i}" class="${i === S.theme ? 'on' : ''}">${t.name}</button>`).join('') : `<b>${THEMES[S.theme].name}</b>`}</div>
+    <div class="opts"><div class="themes">Level: ${host ? THEMES.map((t, i) => `<button data-a="theme" data-i="${i}" class="${i === S.theme ? 'on' : ''}">${t.name}</button>`).join('') : `<b>${THEMES[S.theme].name}</b>`}</div>
+    <div class="themes">Size: ${host ? SIZES.map((t, i) => `<button data-a="size" data-i="${i}" class="${i === S.size ? 'on' : ''}">${t.name} ${t.half * 2}x${t.half * 2}</button>`).join('') : `<b>${SIZES[S.size].name} ${SIZES[S.size].half * 2}x${SIZES[S.size].half * 2}</b>`}</div>
+    <div class="themes">Mode: ${host ? TIMERS.map(([v, l]) => `<button data-a="timer" data-i="${v}" class="${v === S.timer ? 'on' : ''}">${l}</button>`).join('') : `<b>${TIMERS.find(([v]) => v === S.timer)[1]}</b>`}</div></div>
     <div class="slots">${S.slots.map(slotCard).join('')}</div>
     <div class="actions">
       <button data-a="back">${S.mode === 'local' ? 'Back' : 'Leave'}</button>
@@ -184,7 +189,8 @@ function renderSetup() {
   </div>`;
 }
 function updatePreview() {
-  if (S.theme !== S.lastTheme) { view.setTheme(S.theme); S.lastTheme = S.theme; }
+  const lk = S.theme + ':' + S.size;
+  if (lk !== S.lastTheme) { view.setTheme(S.theme, S.size); S.lastTheme = lk; }
   view.setTanks(S.slots.map((s, i) => ({ i, type: s.type, on: active(s) })).filter(t => t.on));
   view.camInit = false;
 }
@@ -204,6 +210,9 @@ $('setup').addEventListener('click', e => {
   audio.click();
   if (a === 'back') { cleanupNet(); resetToTitle(); }
   else if (a === 'theme') { S.theme = i; refreshSetup(); }
+  else if (a === 'size') { S.size = i; refreshSetup(); }
+  else if (a === 'timer') { S.timer = i; refreshSetup(); }
+  else if (a === 'podiumBack') endGame();
   else if (a === 'kick') { const id = S.slots[i].peer; Object.assign(S.slots[i], { kind: 'open', peer: null, name: '' }); S.room.send(id, { t: 'full', why: 'You were removed from the room.' }); setTimeout(() => S.room.kick(id), 300); refreshSetup(); }
   else if (a === 'type') {
     const t = (S.slots[i].type + (+b.dataset.d) + TYPES.length) % TYPES.length;
@@ -221,19 +230,20 @@ $('setup').addEventListener('change', e => {
 // ---------- game start / end ----------
 function startGame() {
   if (S.slots.filter(active).length < 2) return;
-  S.game = new Game(S.slots.map(s => ({ kind: s.kind, type: s.type })));
+  S.game = new Game(S.slots.map(s => ({ kind: s.kind, type: s.type })), { theme: S.theme, size: S.size, timer: S.timer });
   S.acc = 0; S.snapAcc = 0; S.netEvents = [];
-  if (S.room) S.slots.forEach((s, i) => { if (s.kind === 'remote') S.room.send(s.peer, { t: 'start', slots: pubSlots(), theme: S.theme, you: i }); });
+  if (S.room) S.slots.forEach((s, i) => { if (s.kind === 'remote') S.room.send(s.peer, { t: 'start', slots: pubSlots(), theme: S.theme, size: S.size, timer: S.timer, you: i }); });
   startView();
 }
 function startView() {
-  if (S.theme !== S.lastTheme) { view.setTheme(S.theme); S.lastTheme = S.theme; }
+  const lk = S.theme + ':' + S.size;
+  if (lk !== S.lastTheme) { view.setTheme(S.theme, S.size); S.lastTheme = lk; }
   view.clearFx();
   view.setTanks(S.slots.map((s, i) => ({ i, type: s.type, on: active(s) })).filter(t => t.on));
   view.camInit = false; view.lastRound = -1;
   view.mine = new Set(S.mode === 'client' ? [S.you] : []);
   $('quit').title = S.mode === 'host' ? 'End game' : S.mode === 'client' ? 'Leave game' : 'Back to menu';
-  hud.key = ''; hud.inv = ''; $('msg').innerHTML = ''; $('score').innerHTML = ''; $('inv').innerHTML = '';
+  hud.key = ''; hud.inv = ''; hud.pod = ''; hud.clock = ''; $('clock').textContent = ''; $('podium').classList.add('hidden'); $('msg').innerHTML = ''; $('score').innerHTML = ''; $('inv').innerHTML = '';
   show('game');
 }
 function endGame() {
@@ -250,7 +260,7 @@ function toggleMute() { $('mute').innerHTML = audio.toggleMute() ? '&#128263;' :
 // ---------- input ----------
 const keys = {};
 const mouse = { left: false, right: false };
-const GAME_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Enter', 'NumpadEnter']);
+const GAME_KEYS = new Set(['KeyQ', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Enter', 'NumpadEnter']);
 addEventListener('keydown', e => {
   if (e.target.tagName === 'INPUT') return;
   if (e.code === 'KeyM') toggleMute();
@@ -267,7 +277,7 @@ addEventListener('pointerdown', e => {
 addEventListener('pointerup', e => { if (e.pointerType !== 'mouse') return; if (e.button === 0) mouse.left = false; else if (e.button === 2) mouse.right = false; });
 addEventListener('contextmenu', e => { if (S.screen === 'game') e.preventDefault(); });
 
-const stick = { x: 0, y: 0, id: null }, fireBtn = { down: false }, smokeBtn = { down: false };
+const stick = { x: 0, y: 0, id: null }, fireBtn = { down: false }, smokeBtn = { down: false }, mineBtn = { down: false };
 if (touch) {
   const base = $('stick'), knob = $('knob');
   const move = e => {
@@ -289,6 +299,10 @@ if (touch) {
   sb.addEventListener('pointerdown', e => { smokeBtn.down = true; sb.classList.add('down'); sb.setPointerCapture(e.pointerId); });
   const se = () => { smokeBtn.down = false; sb.classList.remove('down'); };
   sb.addEventListener('pointerup', se); sb.addEventListener('pointercancel', se);
+  const mb = $('mineBtn');
+  mb.addEventListener('pointerdown', e => { mineBtn.down = true; mb.classList.add('down'); mb.setPointerCapture(e.pointerId); });
+  const me = () => { mineBtn.down = false; mb.classList.remove('down'); };
+  mb.addEventListener('pointerup', me); mb.addEventListener('pointercancel', me);
 }
 
 function readKeys(scheme) {
@@ -298,7 +312,8 @@ function readKeys(scheme) {
   const left = (p1 && k('KeyA')) || (p2 && k('ArrowLeft')), right = (p1 && k('KeyD')) || (p2 && k('ArrowRight'));
   const fire = (p1 && (k('Space') || mouse.left)) || (p2 && (k('Enter') || k('NumpadEnter')));
   const smoke = (p1 && (k('KeyE') || mouse.right)) || (p2 && (k('ShiftRight') || k('Slash')));
-  return { v: (up ? 1 : 0) - (down ? 1 : 0), h: (right ? 1 : 0) - (left ? 1 : 0), f: fire ? 1 : 0, s: smoke ? 1 : 0 };
+  const mine = (p1 && k('KeyQ')) || (p2 && (k('ControlRight') || k('Period')));
+  return { v: (up ? 1 : 0) - (down ? 1 : 0), h: (right ? 1 : 0) - (left ? 1 : 0), f: fire ? 1 : 0, s: smoke ? 1 : 0, m: mine ? 1 : 0 };
 }
 function readInput(scheme, angle) {
   const r = readKeys(scheme);
@@ -311,6 +326,7 @@ function readInput(scheme, angle) {
     }
     if (fireBtn.down) r.f = 1;
     if (smokeBtn.down) r.s = 1;
+    if (mineBtn.down) r.m = 1;
   }
   return r;
 }
@@ -331,6 +347,8 @@ function gameEvent(e) {
   else if (e[0] === 'n') { audio.nukeBoom(); nukeFlash(); }
   else if (e[0] === 'p') audio.pickup();
   else if (e[0] === 'g') audio.hiss();
+  else if (e[0] === 'w') audio.beep(e[4] === 1 ? 880 : 330, 0.1);
+  else if (e[0] === 'z') audio.zap();
   else if (e[0] === 'd') audio.boom(true);
   else if (e[0] === 'r') audio.beep(520, 0.2);
 }
@@ -339,6 +357,28 @@ function nukeFlash() {
   requestAnimationFrame(() => requestAnimationFrame(() => { f.style.transition = 'opacity 1.6s ease-out'; f.style.opacity = '0'; }));
 }
 const hud = { key: '' };
+function updateClock(st) {
+  const txt = st.tl >= 0 ? fmtClock(st.tl) : '';
+  if (txt !== hud.clock) { hud.clock = txt; $('clock').textContent = txt; }
+}
+function fmtClock(s) { const n = Math.ceil(s); return Math.floor(n / 60) + ':' + String(n % 60).padStart(2, '0'); }
+function updatePodium(st) {
+  const el = $('podium');
+  if (!st.mo) { if (hud.pod) { hud.pod = ''; el.classList.add('hidden'); } return; }
+  const rows = st.t.map(t => ({ i: t[0], k: t[16], d: t[17], r: t[16] / Math.max(1, t[17]) }));
+  rows.sort((a, b) => b.k - a.k || b.r - a.r || a.d - b.d);
+  const key = rows.map(r => r.i + ':' + r.k + ':' + r.d).join();
+  if (key === hud.pod) return;
+  hud.pod = key;
+  const step = (r, n) => r ? `<div class="step s${n}" style="--c:${COLORS[r.i]}"><b>${slotHtml(r.i)}</b><span>${r.k} kills</span><u>${n}</u></div>` : '<div class="step empty"></div>';
+  const host = S.mode !== 'client';
+  el.innerHTML = `<div class="panel"><h2>TIME'S UP!</h2>
+    <div class="pod">${step(rows[1], 2)}${step(rows[0], 1)}${step(rows[2], 3)}</div>
+    <table><tr><th></th><th>Player</th><th>Kills</th><th>Deaths</th><th>K/D</th></tr>${rows.map((r, n) => `<tr><td>${n + 1}</td><td>${slotHtml(r.i)}</td><td>${r.k}</td><td>${r.d}</td><td>${r.r.toFixed(2)}</td></tr>`).join('')}</table>
+    <div class="actions">${host ? '<button class="primary" data-a="podiumBack">Back to lobby</button>' : '<span>Waiting for the host…</span>'}</div></div>`;
+  el.classList.remove('hidden');
+}
+$('podium').addEventListener('click', e => { const b = e.target.closest('button'); if (b && b.dataset.a === 'podiumBack') { audio.click(); endGame(); } });
 function updateInv(st) {
   const mine = S.mode === 'client' ? [S.you] : S.slots.map((s, i) => (s.kind === 'p1' || s.kind === 'p2') ? i : -1).filter(i => i >= 0);
   const items = [];
@@ -347,6 +387,9 @@ function updateInv(st) {
     const bits = [];
     if (t[11]) bits.push('NUKE READY - next shot');
     if (t[12]) bits.push('SMOKE - ' + (touch ? 'tap SMOKE' : S.mode === 'local' && mine.length > 1 ? (S.slots[t[0]].kind === 'p1' ? 'E / right click' : 'Right Shift') : 'E / right click'));
+    if (t[13]) bits.push((t[13] === 1 ? 'FREEZE MINE' : 'BOMB MINE') + ' - ' + (touch ? 'tap MINE' : S.mode === 'local' && mine.length > 1 ? (S.slots[t[0]].kind === 'p1' ? 'Q' : 'Right Ctrl / .') : 'Q'));
+    if (t[14] > 0) bits.push('SPEED BOOST ' + Math.ceil(t[14]) + 's');
+    if (t[15] > 0) bits.push('FROZEN!');
     if (bits.length) items.push(`<div style="--c:${COLORS[t[0]]}">${bits.join(' | ')}</div>`);
   }
   const html = items.join('');
@@ -354,13 +397,14 @@ function updateInv(st) {
 }
 function updateHud(st) {
   const tanks = st.t;
-  const key = st.ph + st.r + st.rw + st.gw + tanks.map(t => t[8]).join();
+  const timed = st.tl >= 0;
+  const key = st.ph + st.r + st.rw + st.gw + st.mo + tanks.map(t => timed ? t[16] + '/' + t[17] : t[8]).join();
   if (key === hud.key) return;
   hud.key = key;
-  $('score').innerHTML = tanks.map(t => `<div style="--c:${COLORS[t[0]]}">${slotName(t[0])} &#9733; ${t[8]}/${ROUNDS_TO_WIN}</div>`).join('');
+  $('score').innerHTML = tanks.map(t => timed ? `<div style="--c:${COLORS[t[0]]}">${slotName(t[0])} K ${t[16]} / D ${t[17]}</div>` : `<div style="--c:${COLORS[t[0]]}">${slotName(t[0])} &#9733; ${t[8]}/${ROUNDS_TO_WIN}</div>`).join('');
   let m = '';
-  if (st.ph === 'starting') m = `ROUND ${st.r}`;
-  else if (st.ph === 'ending') {
+  if (st.ph === 'starting') m = timed ? `DEATHMATCH<small>${fmtClock(st.tl)} - most kills wins</small>` : `ROUND ${st.r}`;
+  else if (st.ph === 'ending' && !timed) {
     m = st.gw >= 0 ? `${slotHtml(st.gw)} WINS THE GAME!` : st.rw >= 0 ? `${slotHtml(st.rw)} WINS THE ROUND!` : 'DRAW!';
     m += '<small>' + tanks.map(t => `${slotHtml(t[0])}: ${t[8]} WINS`).join('<br>') + '</small>';
   }
@@ -384,7 +428,7 @@ function hostFrame(dt, simDt) {
   while (S.acc >= STEP) { g.update(STEP); S.acc -= STEP; }
   for (const e of g.takeEvents()) { gameEvent(e); if (S.room) S.netEvents.push(e); }
   const st = g.viewState();
-  view.update(st, dt, false); updateHud(st); updateInv(st);
+  view.update(st, dt, false); updateHud(st); updateInv(st); updateClock(st); updatePodium(st);
   if (frameN % 4 === 0) audio.setEngines(st.t.map(t => ({ i: t[0], alive: t[5], moving: t[7] })));
   if (S.room) {
     S.snapAcc += dt;
@@ -399,12 +443,12 @@ function clientFrame(dt, now) {
   if (!c) { view.frame(dt, null); return; }
   const tt = clamp((now - c.at) / 1000, 0, 0.25);
   const st = { ...c, s: c.s.map(s => [s[0], s[1] + s[4] * tt, Math.max(0, s[2] + s[5] * tt - 0.5 * G * tt * tt), s[3] + s[6] * tt, s[4], s[5] - G * tt, s[6], s[7]]) };
-  view.update(st, dt, true); updateHud(st); updateInv(st);
+  view.update(st, dt, true); updateHud(st); updateInv(st); updateClock(st); updatePodium(st);
   if (frameN % 4 === 0) audio.setEngines(st.t.map(t => ({ i: t[0], alive: t[5], moving: t[7] })));
   const me = view.tankViews.get(S.you);
   const inp = readInput('both', me ? me.a : null);
-  const k = inp.v.toFixed(2) + inp.h.toFixed(2) + inp.f + inp.s;
-  if (k !== lastSent || now - lastSendAt > 100) { S.joined.send({ t: 'in', v: +inp.v.toFixed(2), h: +inp.h.toFixed(2), f: inp.f, s: inp.s }); lastSent = k; lastSendAt = now; }
+  const k = inp.v.toFixed(2) + inp.h.toFixed(2) + inp.f + inp.s + inp.m;
+  if (k !== lastSent || now - lastSendAt > 100) { S.joined.send({ t: 'in', v: +inp.v.toFixed(2), h: +inp.h.toFixed(2), f: inp.f, s: inp.s, m: inp.m }); lastSent = k; lastSendAt = now; }
   view.frame(dt, st);
 }
 

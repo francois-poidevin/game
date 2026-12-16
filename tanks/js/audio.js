@@ -103,3 +103,11 @@ export function nukeBoom() {
   const t = ctx.currentTime;
   duck.gain.cancelScheduledValues(t); duck.gain.setValueAtTime(0.1, t); duck.gain.linearRampToValueAtTime(1, t + 3.5);
 }
+export function zap() {
+  if (!ctx) return;
+  const t = ctx.currentTime, o = ctx.createOscillator(), g = ctx.createGain();
+  o.type = 'sawtooth'; o.frequency.setValueAtTime(1800, t); o.frequency.exponentialRampToValueAtTime(90, t + 0.6);
+  g.gain.setValueAtTime(0.25, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.7);
+  o.connect(g); g.connect(sfx); o.start(t); o.stop(t + 0.7);
+  noiseBurst(0.5, 6000, 0.5);
+}
